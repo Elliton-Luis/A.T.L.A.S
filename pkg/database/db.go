@@ -118,16 +118,7 @@ type ContaAlert struct {
 // Otherwise, it opens the local SQLite file in WAL mode.
 func Open(dbPath, tursoURL, tursoToken string) (*DB, error) {
 	if strings.TrimSpace(tursoURL) != "" {
-		dsn := strings.TrimSpace(tursoURL)
-		if strings.TrimSpace(tursoToken) != "" && !strings.Contains(dsn, "authToken=") {
-			sep := "?"
-			if strings.Contains(dsn, "?") {
-				sep = "&"
-			}
-			dsn = fmt.Sprintf("%s%sauthToken=%s", dsn, sep, strings.TrimSpace(tursoToken))
-		}
-
-		db, err := sql.Open("libsql", dsn)
+		db, err := sql.Open("libsql", tursoDSN(tursoURL, tursoToken))
 		if err != nil {
 			return nil, fmt.Errorf("failed to open turso database: %w", err)
 		}
@@ -175,12 +166,19 @@ func Open(dbPath, tursoURL, tursoToken string) (*DB, error) {
 	return wrapper, nil
 }
 
-func (db *DB) migrate(ctx context.Context, isRemote bool) error {
-	if !isRemote {
-		_, _ = db.ExecContext(ctx, "PRAGMA journal_mode = WAL;")
+func tursoDSN(rawURL, token string) string {
+	dsn := strings.TrimSpace(rawURL)
+	if token = strings.TrimSpace(token); token != "" && !strings.Contains(dsn, "authToken=") {
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+		dsn += sep + "authToken=" + token
 	}
+	return dsn
+}
 
-	schema := `
+const schema = `
 	CREATE TABLE IF NOT EXISTS eventos (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		descricao TEXT NOT NULL,
@@ -346,7 +344,18 @@ func (db *DB) migrate(ctx context.Context, isRemote bool) error {
 	CREATE INDEX IF NOT EXISTS idx_contas_ativo ON contas_a_pagar(ativo, dia_vencimento);
 	`
 
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+const routineBootstrapKey = "bootstrap:rotinas:v1"
+const defaultRoutinesSQL = `INSERT INTO rotinas_proativas (nome, horario, tipo, ativo) VALUES
+	('briefing_matinal', '08:00', 'briefing', 1),
+	('checkin_tarde', '14:00', 'checkin', 1),
+	('review_noturno', '21:30', 'review', 1)`
+
+func (db *DB) migrate(ctx context.Context, isRemote bool) error {
+	if !isRemote {
+		_, _ = db.ExecContext(ctx, "PRAGMA journal_mode = WAL;")
+	}
+
+	if _, err := db.ExecContext(ctx, schema+expensesSchema); err != nil {
 		return err
 	}
 
@@ -398,7 +407,7 @@ func (db *DB) migrate(ctx context.Context, isRemote bool) error {
 
 	// Seed default routines if table is empty
 	var count int
-	seed, err := db.ClaimExecution(ctx, "bootstrap:rotinas:v1")
+	seed, err := db.ClaimExecution(ctx, routineBootstrapKey)
 	if err != nil {
 		return err
 	}
@@ -407,25 +416,11 @@ func (db *DB) migrate(ctx context.Context, isRemote bool) error {
 			return err
 		}
 		if count == 0 {
-			defaultRoutines := []struct {
-				Nome    string
-				Horario string
-				Tipo    string
-			}{
-				{"briefing_matinal", "08:00", "briefing"},
-				{"checkin_tarde", "14:00", "checkin"},
-				{"review_noturno", "21:30", "review"},
-			}
-			for _, r := range defaultRoutines {
-				if _, err := db.ExecContext(ctx, `
-				INSERT INTO rotinas_proativas (nome, horario, tipo, ativo)
-				VALUES (?, ?, ?, 1)
-			`, r.Nome, r.Horario, r.Tipo); err != nil {
-					return err
-				}
+			if _, err := db.ExecContext(ctx, defaultRoutinesSQL); err != nil {
+				return err
 			}
 		}
-		if err := db.FinishExecution(ctx, "bootstrap:rotinas:v1"); err != nil {
+		if err := db.FinishExecution(ctx, routineBootstrapKey); err != nil {
 			return err
 		}
 	}
@@ -917,32 +912,8 @@ func (db *DB) GetEventsForDay(ctx context.Context, dateStr string) ([]Evento, er
 	if err == nil && len(recurring) > 0 {
 		parsedDate, parseErr := time.Parse("2006-01-02", dateStr)
 		if parseErr == nil {
-			weekday := int(parsedDate.Weekday())
-			// Deterministic last day of this month (e.g. 28/29 Feb, 30 Apr, 31 Dec)
-			ultimoDiaMes := time.Date(parsedDate.Year(), parsedDate.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-
 			for _, rev := range recurring {
-				match := false
-				switch rev.Frequencia {
-				case "diario":
-					match = true
-				case "semanal":
-					if rev.DiaSemana != nil && *rev.DiaSemana == weekday {
-						match = true
-					}
-				case "mensal":
-					if rev.DiaMes != nil {
-						targetDay := *rev.DiaMes
-						if targetDay > ultimoDiaMes {
-							targetDay = ultimoDiaMes
-						}
-						if parsedDate.Day() == targetDay {
-							match = true
-						}
-					}
-				}
-
-				if match {
+				if rev.OccursOn(parsedDate) {
 					revCopy := rev
 					if completed[rev.ID] {
 						revCopy.Status = "concluido"

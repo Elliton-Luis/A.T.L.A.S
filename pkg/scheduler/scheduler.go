@@ -200,41 +200,21 @@ func (e *Engine) processEventBuffers(ctx context.Context, now time.Time, nowStr 
 			log.Printf("[Scheduler] Consulta de conclusões: %v", err)
 			return
 		}
-		weekday := int(now.Weekday())
 		loc := now.Location()
-		ultimoDiaMes := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, loc).Day()
 
 		for _, rev := range recurringEvents {
 			e.processRecurringCompletion(ctx, now, rev)
-			if completed[rev.ID] {
+			if completed[rev.ID] || !rev.OccursOn(now) || rev.HorarioTime == "" {
 				continue
 			}
-			match := false
 			freqLabel := ""
 			switch rev.Frequencia {
 			case "diario":
-				match = true
 				freqLabel = "Diário"
 			case "semanal":
-				if rev.DiaSemana != nil && *rev.DiaSemana == weekday {
-					match = true
-					freqLabel = "Semanal"
-				}
+				freqLabel = "Semanal"
 			case "mensal":
-				if rev.DiaMes != nil {
-					targetDay := *rev.DiaMes
-					if targetDay > ultimoDiaMes {
-						targetDay = ultimoDiaMes
-					}
-					if now.Day() == targetDay {
-						match = true
-						freqLabel = "Mensal"
-					}
-				}
-			}
-
-			if !match || rev.HorarioTime == "" {
-				continue
+				freqLabel = "Mensal"
 			}
 
 			parts := strings.Split(rev.HorarioTime, ":")
@@ -321,20 +301,34 @@ func (e *Engine) processProactiveRoutines(ctx context.Context, todayStr, timeHM 
 	if err != nil {
 		return
 	}
-	current, err := time.Parse("15:04", timeHM)
+	current, err := time.ParseInLocation("2006-01-02 15:04", todayStr+" "+timeHM, day.Location())
 	if err != nil {
 		return
 	}
 	for _, r := range routines {
-		scheduled, err := time.Parse("15:04", r.Horario)
+		occurrenceDay := day
+		if r.Tipo == "lembrete" {
+			reminder, err := DecodeReminder(r)
+			if err != nil {
+				continue
+			}
+			if reminder.Date != "" {
+				occurrenceDay, err = time.ParseInLocation("2006-01-02", reminder.Date, day.Location())
+				if err != nil {
+					continue
+				}
+			}
+		}
+		date := occurrenceDay.Format("2006-01-02")
+		scheduled, err := time.ParseInLocation("2006-01-02 15:04", date+" "+r.Horario, day.Location())
 		if err != nil {
 			log.Printf("[Scheduler] Horário inválido na rotina %d: %s", r.ID, r.Horario)
 			continue
 		}
 		delay := current.Sub(scheduled)
 		// Recover missed ticks for up to two hours, without sending stale daily work.
-		if delay >= 0 && delay <= 2*time.Hour && routineMatchesDay(r, day) && (r.UltimaExecucao == nil || *r.UltimaExecucao != todayStr) {
-			e.executeRoutine(ctx, r, todayStr)
+		if delay >= 0 && delay <= 2*time.Hour && routineMatchesDay(r, occurrenceDay) && (r.UltimaExecucao == nil || *r.UltimaExecucao != date) {
+			e.executeRoutine(ctx, r, date)
 		}
 	}
 }

@@ -92,6 +92,8 @@ Diga "anote uma ideia" ou "pesquise sobre <tema>".
 /crawl <URL> — rastrear páginas
 /help — setores`,
 		"financas": `*Finanças*
+/gastos [hoje|ontem|AAAA-MM-DD] — total de gastos registrados no dia
+Diga "gastei quinze com almoço e dez com transporte" para registrar gastos.
 /salario <valor> — guardar salário mensal
 /simular_compra <custo> [gastos] [dívidas] — índice de 1 a 20
 /contas — contas, faturas e assinaturas

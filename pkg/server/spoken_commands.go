@@ -46,6 +46,12 @@ func spokenCommand(text string) (string, bool) {
 	}
 	clean := synonyms.RemoveAccents(strings.ToLower(text))
 	if !recurringWords.MatchString(clean) && !strings.Contains(clean, "depois de amanha") {
+		if lead := reminderLead.FindStringIndex(text); lead != nil {
+			argument := text[lead[1]:]
+			if _, _, ok := parseRelativeReminder(argument); ok {
+				return "/lembrete criar " + argument, true
+			}
+		}
 		var day, clock, msg string
 		if m := reminderFirst.FindStringSubmatch(text); m != nil {
 			day, clock, msg = m[1], m[2], m[3]

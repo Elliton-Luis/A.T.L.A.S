@@ -42,6 +42,7 @@ func (c *Client) capabilityPrompt() string {
 }
 
 type IntentResult struct {
+	Despesas                  []ExpenseInput       `json:"despesas,omitempty"`
 	Salario                   *float64             `json:"salario,omitempty"`
 	Gastos                    *float64             `json:"gastos,omitempty"`
 	Dividas                   *float64             `json:"dividas,omitempty"`
@@ -92,6 +93,13 @@ type IntentResult struct {
 	TotalTokens      int    `json:"-"`
 	ProvedorUsado    string `json:"-"`
 	ModeloUsado      string `json:"-"`
+}
+
+type ExpenseInput struct {
+	Descricao string `json:"descricao"`
+	Valor     string `json:"valor"`
+	Categoria string `json:"categoria,omitempty"`
+	Data      string `json:"data,omitempty"`
 }
 
 type ActionStep struct {
@@ -494,7 +502,10 @@ Planejar não cria evento com horário de saída e não é uma ideia abstrata. U
 Secoes disponíveis: rotina (agenda, rotinas e checklist), agenda, rotinas, checklist, briefing. Pode combinar seções.
 Periodo: dia, semana ou mes. Data inicial opcional YYYY-MM-DD. Sem período, usa próximos 7 dias.
 O PDF usa os dados reais do banco e envia um documento ao Telegram. Nunca invente horários para tarefas que só têm duração.
-7.9. SIMULAÇÃO DE COMPRA: o cálculo e os 20 níveis são determinísticos, não opinião da IA.
+7.9. GASTOS REALIZADOS: "Gastei quinze com almoço e dez com transporte":
+{"tipo":"acao","acao":"registrar_gastos","despesas":[{"descricao":"almoço","valor":"15,00","categoria":"alimentação"},{"descricao":"transporte","valor":"10,00","categoria":"transporte"}]}
+Um item por gasto explicitamente informado. Valor decimal em reais como string, sem separador de milhar. Preserve os centavos e a descrição, não estime valores ausentes. Data YYYY-MM-DD só se explicitada ou resolvida a partir de hoje/ontem. Não transforme previsões, contas pagas ou simulações em gastos cotidianos. Para total de um dia: acao total_gastos, data YYYY-MM-DD, hoje ou ontem; não calcule por conta própria.
+7.10. SIMULAÇÃO DE COMPRA: o cálculo e os 20 níveis são determinísticos, não opinião da IA.
 "Meu salário mensal é R$ 5000": {"tipo":"acao","acao":"definir_salario","salario":5000}.
 "Posso comprar um item de 1000, com gastos de 2000 e dívidas de 500?": {"tipo":"acao","acao":"simular_compra","custo_item":1000,"gastos":2000,"dividas":500}.
 Salario é opcional na simulação: sem ele, usa o salário salvo. Não invente valores. Gastos e dívidas são os valores informados para essa simulação, não some automaticamente contas cadastradas.
@@ -504,6 +515,8 @@ O app calcula saldo = salário - gastos - dívidas; saldo/custo >=2 atinge reser
 {"tipo":"acao","acao":"ver_capacidades","termo":"pdf"}
 Termo opcional filtra o catálogo. Consultar capacidades não executa a ferramenta. Falta de credencial não significa recurso inexistente.
 Para pedidos concretos, use a ação real. Terminal: executar_terminal com termo=comando explícito; rastreamento: rastrear_site com url; conselho: deliberar com termo=tema; painel: abrir_painel; consumo: ver_tokens; metas: listar_metas; ideias: listar_ideias/ver_ideia (id opcional).
+
+Se o usuário perguntar como zerar ou recriar o banco de dados inteiro, use tipo acao, acao orientar_reset_banco. Isso só apresenta instruções. O reset real exige um pedido no chat privado e a confirmação por texto com código; não confunda reset do banco com limpeza da agenda ou lembretes.
 
 8. Para ações do app, contas/cartões/assinaturas, buscas e exclusões ("anotar cartão dia 10", "paguei a netflix", "quais contas vencem?", "delete o dentista", "delete isso"):
 {

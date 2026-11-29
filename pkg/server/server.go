@@ -388,6 +388,9 @@ func (s *Server) processIncomingMessage(ctx context.Context, msg *telegram.Messa
 	if inputText == "" {
 		return
 	}
+	if s.handleDatabaseReset(ctx, msg, transcript) {
+		return
+	}
 
 	// Identificação de Mensagens Encaminhadas
 	if msg.ForwardSenderName != "" || msg.ForwardFrom != nil {
@@ -962,6 +965,12 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return result
 	}
 	switch intent.Acao {
+	case "registrar_gastos":
+		return s.recordExpenses(ctx, intent.Despesas)
+	case "total_gastos":
+		return s.expensesTotal(ctx, intent.Data)
+	case "orientar_reset_banco":
+		return resetInstructions
 	case "ver_dia":
 		text, err := s.engine.BuildDefaultBriefing(ctx, s.today())
 		if err != nil {
@@ -1298,6 +1307,10 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 	cmd := strings.ToLower(parts[0])
 
 	switch cmd {
+	case "/gastos":
+		text := s.expensesTotal(ctx, strings.TrimSpace(strings.TrimPrefix(cmdText, parts[0])))
+		_ = s.tg.SendMessage(ctx, chatID, text)
+		_ = s.db.RecordHistory(ctx, "assistant", text)
 	case "/dia":
 		text := s.executeAppAction(ctx, &nlu.IntentResult{Acao: "ver_dia"})
 		_ = s.tg.SendMessage(ctx, chatID, text)
@@ -2080,6 +2093,9 @@ func parseTimeFlexible(timeStr string, loc *time.Location) (time.Time, error) {
 }
 
 func matchFastPath(text string) (string, bool) {
+	if cmd, ok := expenseFastPath(text); ok {
+		return cmd, true
+	}
 	if cmd, ok := spokenCommand(text); ok {
 		return cmd, true
 	}

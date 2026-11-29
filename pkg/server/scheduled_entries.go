@@ -67,6 +67,10 @@ func (s *Server) scheduledList(ctx context.Context, kind string) string {
 }
 
 func (s *Server) createReminder(ctx context.Context, intent *nlu.IntentResult) string {
+	return s.createReminderAt(ctx, intent, time.Now().In(s.cfg.Location))
+}
+
+func (s *Server) createReminderAt(ctx context.Context, intent *nlu.IntentResult, now time.Time) string {
 	if intent.Frequencia != "" && intent.Frequencia != "diario" && intent.Frequencia != "semanal" && intent.Frequencia != "pontual" {
 		return "Informe um dia específico, frequência diária ou dias da semana."
 	}
@@ -110,7 +114,7 @@ func (s *Server) createReminder(ctx context.Context, intent *nlu.IntentResult) s
 		if err != nil {
 			return "Qual horário para o lembrete? Exemplo: 18:30."
 		}
-		if !at.After(time.Now()) {
+		if !at.After(now) {
 			return "Esse horário já passou. Informe um horário futuro; nenhum lembrete foi criado."
 		}
 		reminder.Date = date
@@ -214,6 +218,9 @@ func (s *Server) scheduledCommand(ctx context.Context, kind, argument string) st
 		return s.scheduledList(ctx, kind)
 	}
 	if kind == "lembrete" && parts[0] == "criar" {
+		if reply, ok := s.createRelativeReminder(ctx, strings.TrimSpace(strings.TrimPrefix(argument, "criar")), time.Now().In(s.cfg.Location)); ok {
+			return reply
+		}
 		if len(parts) >= 2 && (parts[1] == "hoje" || parts[1] == "amanhã" || parts[1] == "amanha" || strings.Contains(parts[1], "-")) {
 			if len(parts) < 4 {
 				return "Use /lembrete criar hoje HH:MM mensagem fixa."

@@ -36,18 +36,19 @@ type Update struct {
 }
 
 type Message struct {
-	MessageID         int       `json:"message_id"`
-	From              *User     `json:"from"`
-	Chat              Chat      `json:"chat"`
-	Date              int64     `json:"date"`
-	Text              string    `json:"text"`
-	Voice             *Voice    `json:"voice"`
-	Audio             *Audio    `json:"audio"`
-	Document          *Document `json:"document"`
-	Caption           string    `json:"caption"`
-	ForwardFrom       *User     `json:"forward_from"`
-	ForwardSenderName string    `json:"forward_sender_name"`
-	ForwardDate       int64     `json:"forward_date"`
+	MessageID         int             `json:"message_id"`
+	From              *User           `json:"from"`
+	Chat              Chat            `json:"chat"`
+	Date              int64           `json:"date"`
+	Text              string          `json:"text"`
+	Voice             *Voice          `json:"voice"`
+	Audio             *Audio          `json:"audio"`
+	Document          *Document       `json:"document"`
+	Caption           string          `json:"caption"`
+	ForwardFrom       *User           `json:"forward_from"`
+	ForwardSenderName string          `json:"forward_sender_name"`
+	ForwardDate       int64           `json:"forward_date"`
+	ForwardOrigin     json.RawMessage `json:"forward_origin,omitempty"`
 }
 
 type InlineKeyboardButton struct {

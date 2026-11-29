@@ -123,6 +123,24 @@ func TestOneTimeReminderDispatchesOnlyOnSelectedDay(t *testing.T) {
 	}
 }
 
+func TestOneTimeReminderRecoversMissedTickAcrossMidnight(t *testing.T) {
+	e, sender := routineEngine(t)
+	ctx := context.Background()
+	payload := `{"mensagem":"estender a roupa","data":"2026-11-20"}`
+	if _, err := e.db.InsertRoutine(ctx, "roupa", "23:55", "lembrete", &payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.InsertRoutine(ctx, "antigo", "21:55", "lembrete", &payload); err != nil {
+		t.Fatal(err)
+	}
+	e.processProactiveRoutines(ctx, "2026-11-21", "00:05")
+	e = NewEngine(e.cfg, e.db, sender, nil)
+	e.processProactiveRoutines(ctx, "2026-11-21", "00:06")
+	if len(sender.messages) != 1 || sender.messages[0] != "estender a roupa" {
+		t.Fatal(sender.messages)
+	}
+}
+
 func TestBriefingUsesFactsAndDeduplicatesLegacySchedules(t *testing.T) {
 	e, sender := routineEngine(t)
 	ctx := context.Background()

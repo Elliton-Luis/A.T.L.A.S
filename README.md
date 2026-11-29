@@ -197,6 +197,38 @@ O índice tem 20 níveis: `limitar(2 × saldo / custo, 1, 20)`, com divisão int
 
 Se o salário não estiver salvo, o bot pergunta sem perder o custo, gastos e dívidas já informados. Valores omitidos de gastos/dívidas aparecem como zero na conta; não são estimados pela IA. O cálculo é determinístico e não depende de inferência.
 
+## Gastos cotidianos
+
+- Diga “Gastei quinze com almoço e dez com transporte” ou “Ontem gastei cinquenta no mercado”. A interpretação usa o provedor de IA já configurado; a aplicação valida cada item e guarda o valor em centavos inteiros.
+- “Quanto gastei hoje?” e `/gastos [hoje|ontem|AAAA-MM-DD]` somam os registros do dia, sem IA. O valor é um total registrado, não o saldo bancário.
+- O cadastro de gastos não altera contas a pagar nem os parâmetros de `/simular_compra`.
+
+## Lembretes relativos
+
+“Me lembra de estender a roupa daqui a duas horas” cria um lembrete único pelo fuso do bot, inclusive se a data mudar. O horário é arredondado para cima até o próximo minuto, se necessário. O scheduler pode recuperar lembretes únicos até duas horas após o horário, inclusive após a meia-noite. Um timeout de entrega pode deixar o envio incerto: o bot evita reenviar automaticamente nesse caso. No modo serverless, a execução continua dependendo do acionamento externo do cron.
+
+## Atualização do banco e publicação
+
+Este incremento adiciona a tabela `despesas` e seu índice de data na inicialização. Não exige reinicializar o banco, excluir registros ou trocar credenciais. Antes de publicar, valide em SQLite temporário e em um banco Turso de homologação separado da produção. Revise o que já está staged e selecione as mudanças que devem ir ao deploy. Após autorização para publicar, confirme o deploy da branch de produção, teste `/gastos` e um lembrete descartável e confira o acionamento do cron. Se for necessário voltar à versão anterior, a tabela nova pode permanecer no banco.
+
+### Reset manual do banco
+
+No chat privado do bot, diga “zera o banco de dados” ou envie `/reset_banco`. O ATLAS usa a conexão ativa, sem precisar informar URL ou credenciais. Pause o cron, copie a confirmação por texto em até cinco minutos e reative o cron ao receber a mensagem de sucesso. As rotinas padrão são restauradas no próprio reset. Use somente se o banco for dedicado ao ATLAS.
+
+Se o bot não estiver inicializando, use o comando de manutenção local:
+
+Use apenas em um banco **dedicado ao ATLAS**. O comando apaga todos os registros e objetos antigos do banco selecionado e recria o esquema da versão do código que executou o reset. Não altera o `.env`, o arquivo de banco em si ou o recurso Turso. Pare o bot e pause o cron antes de executar; faça uma cópia ou snapshot se quiser poder recuperar os dados.
+
+```bash
+# SQLite local (informe o caminho do arquivo existente)
+go run ./cmd/reset_db -sqlite data/atlas.sqlite -confirmar
+
+# Turso (informe apenas o host exato do TURSO_DATABASE_URL)
+go run ./cmd/reset_db -turso seu-banco.turso.io -confirmar
+```
+
+Para Turso, o comando lê `TURSO_DATABASE_URL` e `TURSO_AUTH_TOKEN` do ambiente ou `.env`. Use o checkout da versão que vai rodar em seguida. Após o reset, reinicie o bot e reative o cron.
+
 ## Pedidos falados e falhas de IA
 
 Configurações simples como "quero criar um briefing de manhã com liturgia diária, santo do dia e tudo o que tenho que fazer, todo dia às sete horas da manhã" são resolvidas localmente. O bot seleciona as fontes conhecidas e grava a composição/automação sem chamar a NLU. Repetições e exemplos de atividades, como aula e natação, não criam novos compromissos: os dados vêm da agenda do dia.
