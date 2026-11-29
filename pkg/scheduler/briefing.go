@@ -202,17 +202,6 @@ type ActionRoutine struct {
 }
 
 func routineMatchesDay(r database.RotinaProativa, day time.Time) bool {
-	action, err := decodeAction(r)
-	if err != nil {
-		return true
-	} // Execution reports malformed payloads.
-	if len(action.Days) == 0 {
-		return true
-	}
-	for _, d := range action.Days {
-		if d == int(day.Weekday()) {
-			return true
-		}
-	}
-	return false
+	matches, err := ScheduledForDay(r, day)
+	return err == nil && matches
 }

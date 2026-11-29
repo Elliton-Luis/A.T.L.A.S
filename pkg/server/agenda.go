@@ -200,6 +200,13 @@ func (s *Server) alterEvents(ctx context.Context, intent *nlu.IntentResult, orig
 
 func (s *Server) eventCommand(ctx context.Context, argument string) string {
 	parts := strings.Fields(argument)
+	if len(parts) == 2 && parts[1] == "excluir" {
+		id, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || id <= 0 {
+			return "⚠️ Informe o ID de /agenda."
+		}
+		return s.executeAppAction(ctx, &nlu.IntentResult{Acao: "apagar_evento", ID: id})
+	}
 	if len(parts) != 3 || parts[1] != "horario" {
 		return "Use /compromisso <ID> horario HH:MM ou diga: mude a Aula de sexta para 08:30. /agenda mostra todas as linhas."
 	}

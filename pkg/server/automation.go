@@ -162,8 +162,8 @@ func (s *Server) handleAutomation(ctx context.Context, text string) (string, boo
 		if len(matches) == 0 {
 			return "⚠️ Não encontrei uma rotina programada para esse conteúdo.", true
 		}
-		if change && len(matches) > 1 {
-			return "Encontrei mais de uma rotina. Use /lembretes e informe qual ID deseja alterar.", true
+		if len(matches) > 1 {
+			return "Encontrei mais de uma automação. Consulte /automacoes e indique o ID. Nenhum item foi alterado.", true
 		}
 		for _, r := range matches {
 			if cancel {

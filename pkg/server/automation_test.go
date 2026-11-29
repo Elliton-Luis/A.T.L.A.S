@@ -129,6 +129,8 @@ func TestUnknownActionNeverClaimsSuccess(t *testing.T) {
 
 func TestWebhookDeduplicatesUpdatesBeforeSideEffects(t *testing.T) {
 	s := automationServer(t)
+	s.cfg.TelegramSecretToken = "test-secret"
+	s.cfg.TelegramChatID = 1
 	previous := http.DefaultTransport
 	http.DefaultTransport = auditTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
@@ -137,6 +139,7 @@ func TestWebhookDeduplicatesUpdatesBeforeSideEffects(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		request := httptest.NewRequest(http.MethodPost, "/webhook", strings.NewReader(`{"update_id":42,"message":{"message_id":7,"chat":{"id":1},"text":"/conta Internet dia 14 100"}}`))
 		response := httptest.NewRecorder()
+		request.Header.Set("X-Telegram-Bot-Api-Secret-Token", s.cfg.TelegramSecretToken)
 		s.ServeHTTP(response, request)
 		if response.Code != 200 {
 			t.Fatal(response.Code)

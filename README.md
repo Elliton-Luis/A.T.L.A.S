@@ -6,7 +6,7 @@ ATLAS é um assistente de organização pessoal operado via Telegram (voz e text
 
 ## 🛡️ Pilares de Segurança e Performance
 
-- **Zero Vazamentos:** O webhook valida o `chat_id` do remetente. Mensagens vindas de qualquer outro chat são ignoradas silenciosamente sem resposta.
+- **Webhook restrito:** exige `TELEGRAM_CHAT_ID` e `TELEGRAM_SECRET_TOKEN`. Sem ambos, responde 503 e não processa a mensagem. Use o mesmo segredo ao registrar o webhook no Telegram.
 - **Validação Segura de Webhook:** O cabeçalho `X-Telegram-Bot-Api-Secret-Token` é validado em tempo constante (`subtle.ConstantTimeCompare`).
 - **Arquivos Temporários Seguros:** Áudios baixados são salvos em arquivos com permissão `0600` e removidos imediatamente após a transcrição.
 - **Banco Blindado:** SQLite local em modo `WAL`, queries parametrizadas (anti SQL-injection) e permissões restritas.
@@ -20,6 +20,9 @@ ATLAS é um assistente de organização pessoal operado via Telegram (voz e text
 - `/dia` — Visão geral do dia, usando os mesmos dados dos módulos abaixo.
 - `/agenda` — Todos os compromissos, agrupados por atividade, dia e horário.
 - `/lembretes` — Somente mensagens fixas programadas.
+- “Me lembre só hoje às 19h de beber água” — agenda uma mensagem única no fuso do bot. `/lembrete criar amanhã 19:00 beber água` também funciona. O envio depende do scheduler ou cron ativo.
+- “Marque uma consulta amanhã” — o ATLAS guarda um rascunho e pergunta horário, duração, deslocamento e preparo que faltarem. Responda `0` se não precisar de trajeto ou preparo, ou `cancelar` para descartar. A saída e o início do preparo já incluem a margem de 15%, arredondada para cima em cada etapa.
+- “Faça um debate sobre estudar de manhã ou à noite” — encaminha o tema ao conselho de especialistas (`/swarm`).
 - `/automacoes` — Somente consultas/ações programadas, como briefing e liturgia.
 - `/lembrete <id> horario HH:MM` — Altera um lembrete.
 - `/automacao <id> horario HH:MM` — Altera uma automação.

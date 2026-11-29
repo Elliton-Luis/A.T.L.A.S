@@ -102,6 +102,27 @@ func TestRoutineWeekdaysAndStaleWindow(t *testing.T) {
 	}
 }
 
+func TestOneTimeReminderDispatchesOnlyOnSelectedDay(t *testing.T) {
+	e, sender := routineEngine(t)
+	ctx := context.Background()
+	payload := `{"mensagem":"ler emails","data":"2026-11-20"}`
+	if _, err := e.db.InsertRoutine(ctx, "ler emails", "19:00", "lembrete", &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, tick := range []struct {
+		day, h string
+		count  int
+	}{{"2026-11-19", "19:00", 0}, {"2026-11-20", "18:59", 0}, {"2026-11-20", "19:00", 1}, {"2026-11-20", "19:01", 1}, {"2026-11-21", "19:00", 1}} {
+		e.processProactiveRoutines(ctx, tick.day, tick.h)
+		if len(sender.messages) != tick.count {
+			t.Fatalf("tick %v: %v", tick, sender.messages)
+		}
+	}
+	if sender.messages[0] != "ler emails" {
+		t.Fatal(sender.messages)
+	}
+}
+
 func TestBriefingUsesFactsAndDeduplicatesLegacySchedules(t *testing.T) {
 	e, sender := routineEngine(t)
 	ctx := context.Background()

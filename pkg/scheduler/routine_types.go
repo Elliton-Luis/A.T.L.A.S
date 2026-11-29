@@ -12,11 +12,18 @@ import (
 type Reminder struct {
 	Message string `json:"mensagem"`
 	Days    []int  `json:"dias_semana,omitempty"`
+	Date    string `json:"data,omitempty"` // local YYYY-MM-DD; absent in recurring/legacy reminders
 }
 
 func ScheduledForDay(r database.RotinaProativa, day time.Time) (bool, error) {
 	if r.Ativo == 0 {
 		return false, nil
+	}
+	if r.Tipo == "lembrete" {
+		reminder, err := DecodeReminder(r)
+		if err != nil || reminder.Date != "" {
+			return err == nil && reminder.Date == day.Format("2006-01-02"), err
+		}
 	}
 	action, err := decodeAction(r)
 	if err != nil {

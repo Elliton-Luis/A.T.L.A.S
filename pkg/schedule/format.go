@@ -121,6 +121,9 @@ func Line(event database.Evento, loc *time.Location) string {
 		if event.DeslocamentoMin > 0 {
 			text += " | saída " + format(buffers.BufferLeave)
 		}
+		if buffers.MarginMinutes > 0 {
+			text += fmt.Sprintf(" | margem já incluída: %d min", buffers.MarginMinutes)
+		}
 		if event.PreparoMin == 0 && event.DeslocamentoMin == 0 {
 			text += " | sem preparo/deslocamento"
 		}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"atlas/pkg/database"
 	"atlas/pkg/nlu"
@@ -41,6 +42,14 @@ func (s *Server) scheduledList(ctx context.Context, kind string) string {
 			if category == "lembrete" {
 				if reminder, err := scheduler.DecodeReminder(r); err == nil {
 					description = reminder.Message
+					if reminder.Date != "" {
+						description += " (uma vez em " + reminder.Date + ")"
+						if r.UltimaExecucao != nil && *r.UltimaExecucao == reminder.Date {
+							state = "enviado"
+						} else if reminder.Date < s.today() {
+							state = "encerrado"
+						}
+					}
 				}
 			}
 			fmt.Fprintf(&out, "• [%d] %s | %s | %s\n", r.ID, r.Horario, description, state)
@@ -58,8 +67,8 @@ func (s *Server) scheduledList(ctx context.Context, kind string) string {
 }
 
 func (s *Server) createReminder(ctx context.Context, intent *nlu.IntentResult) string {
-	if intent.Frequencia != "" && intent.Frequencia != "diario" && intent.Frequencia != "semanal" {
-		return "Informe um lembrete diário ou os dias da semana desejados."
+	if intent.Frequencia != "" && intent.Frequencia != "diario" && intent.Frequencia != "semanal" && intent.Frequencia != "pontual" {
+		return "Informe um dia específico, frequência diária ou dias da semana."
 	}
 	if strings.TrimSpace(intent.Mensagem) == "" {
 		return "Qual mensagem fixa deseja receber? Para buscar conteúdo atualizado, crie uma automação."
@@ -81,7 +90,33 @@ func (s *Server) createReminder(ctx context.Context, intent *nlu.IntentResult) s
 	if intent.Frequencia == "semanal" && len(days) == 0 {
 		return "Em quais dias da semana devo enviar esse lembrete?"
 	}
-	payload, err := json.Marshal(scheduler.Reminder{Message: intent.Mensagem, Days: days})
+	reminder := scheduler.Reminder{Message: intent.Mensagem, Days: days}
+	when := "diariamente"
+	if len(days) > 0 {
+		when = fmt.Sprintf("nos dias %v (0=domingo)", days)
+	}
+	if intent.Data != "" || intent.Frequencia == "pontual" {
+		if intent.Data == "" {
+			return "Para qual dia é o lembrete único?"
+		}
+		if len(days) != 0 || intent.Frequencia != "" && intent.Frequencia != "pontual" {
+			return "O lembrete é único ou recorrente? Nenhum item foi criado."
+		}
+		date, err := s.taskDate(intent.Data)
+		if err != nil {
+			return "⚠️ Data inválida para o lembrete."
+		}
+		at, err := time.ParseInLocation("2006-01-02 15:04", date+" "+intent.Horario, s.cfg.Location)
+		if err != nil {
+			return "Qual horário para o lembrete? Exemplo: 18:30."
+		}
+		if !at.After(time.Now()) {
+			return "Esse horário já passou. Informe um horário futuro; nenhum lembrete foi criado."
+		}
+		reminder.Date = date
+		when = "uma única vez em " + date
+	}
+	payload, err := json.Marshal(reminder)
 	if err != nil {
 		return "⚠️ Falha ao preparar lembrete."
 	}
@@ -94,7 +129,7 @@ func (s *Server) createReminder(ctx context.Context, intent *nlu.IntentResult) s
 	if err != nil {
 		return "⚠️ Informe horário válido para o lembrete, como 09:00."
 	}
-	return fmt.Sprintf("✅ Lembrete [%d] salvo às %s: %s\nEle envia essa mensagem fixa; não executa ferramentas.", id, intent.Horario, intent.Mensagem)
+	return fmt.Sprintf("✅ Lembrete [%d] salvo %s às %s: %s\nEle envia essa mensagem fixa; não executa ferramentas.", id, when, intent.Horario, intent.Mensagem)
 }
 
 func (s *Server) manageScheduled(ctx context.Context, kind, operation string, id int64, term, value string) string {
@@ -120,7 +155,37 @@ func (s *Server) manageScheduled(ctx context.Context, kind, operation string, id
 		return fmt.Sprintf("⚠️ O ID %d é %s, não %s. Use /%s %d %s.", r.ID, actual, kind, actual, r.ID, operation)
 	}
 	switch operation {
+	case "mensagem":
+		if r.Tipo != "lembrete" || strings.TrimSpace(value) == "" {
+			return "Indique um lembrete de texto fixo e a nova mensagem."
+		}
+		reminder, e := scheduler.DecodeReminder(r)
+		if e != nil {
+			return "⚠️ Não foi possível ler o lembrete."
+		}
+		reminder.Message = value
+		payload, e := json.Marshal(reminder)
+		if e != nil {
+			return "⚠️ Não foi possível preparar a mensagem."
+		}
+		name := []rune(value)
+		if len(name) > 40 {
+			name = name[:40]
+		}
+		err = s.db.UpdateReminderText(ctx, r.ID, string(name), string(payload))
 	case "horario":
+		if r.Tipo == "lembrete" {
+			reminder, e := scheduler.DecodeReminder(r)
+			if e != nil {
+				return "⚠️ Não foi possível ler o lembrete."
+			}
+			if reminder.Date != "" {
+				at, e := time.ParseInLocation("2006-01-02 15:04", reminder.Date+" "+value, s.cfg.Location)
+				if e != nil || !at.After(time.Now()) || r.UltimaExecucao != nil && *r.UltimaExecucao == reminder.Date {
+					return "Informe um horário futuro para um lembrete ainda não enviado."
+				}
+			}
+		}
 		err = s.db.UpdateRoutineTime(ctx, r.ID, value)
 	case "excluir":
 		err = s.db.DeleteRoutine(ctx, r.ID)
@@ -149,6 +214,12 @@ func (s *Server) scheduledCommand(ctx context.Context, kind, argument string) st
 		return s.scheduledList(ctx, kind)
 	}
 	if kind == "lembrete" && parts[0] == "criar" {
+		if len(parts) >= 2 && (parts[1] == "hoje" || parts[1] == "amanhã" || parts[1] == "amanha" || strings.Contains(parts[1], "-")) {
+			if len(parts) < 4 {
+				return "Use /lembrete criar hoje HH:MM mensagem fixa."
+			}
+			return s.createReminder(ctx, &nlu.IntentResult{Frequencia: "pontual", Data: parts[1], Horario: parts[2], Mensagem: strings.Join(parts[3:], " ")})
+		}
 		if len(parts) < 3 {
 			return "Use /lembrete criar HH:MM mensagem fixa."
 		}
@@ -160,7 +231,10 @@ func (s *Server) scheduledCommand(ctx context.Context, kind, argument string) st
 	}
 	value := ""
 	if len(parts) > 2 {
-		value = parts[2]
+		value = strings.Join(parts[2:], " ")
+	}
+	if len(parts) > 2 && parts[1] != "mensagem" && parts[1] != "horario" {
+		return "Parâmetros não reconhecidos. Nenhuma alteração foi feita."
 	}
 	return s.manageScheduled(ctx, kind, parts[1], id, "", value)
 }

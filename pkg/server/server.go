@@ -194,17 +194,19 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 1. Validação de Segurança do Token Secreto do Webhook
-	if s.cfg.TelegramSecretToken != "" {
-		receivedToken := r.Header.Get("X-Telegram-Bot-Api-Secret-Token")
-		if subtle.ConstantTimeCompare([]byte(s.cfg.TelegramSecretToken), []byte(receivedToken)) != 1 {
-			log.Println("[Segurança] Tentativa de acesso ao webhook com secret token inválido.")
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
+	if strings.TrimSpace(s.cfg.TelegramSecretToken) == "" || s.cfg.TelegramChatID == 0 {
+		http.Error(w, "Webhook não configurado", http.StatusServiceUnavailable)
+		return
+	}
+	receivedToken := r.Header.Get("X-Telegram-Bot-Api-Secret-Token")
+	if subtle.ConstantTimeCompare([]byte(s.cfg.TelegramSecretToken), []byte(receivedToken)) != 1 {
+		log.Println("[Segurança] Tentativa de acesso ao webhook com secret token inválido.")
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
 	}
 
 	var update telegram.Update
-	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&update); err != nil {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
@@ -219,7 +221,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	chatID := msg.Chat.ID
 
 	// 2. Validação Estrita de Whitelist do Usuário
-	if s.cfg.TelegramChatID != 0 && chatID != s.cfg.TelegramChatID {
+	if chatID != s.cfg.TelegramChatID {
 		log.Printf("[Segurança] Mensagem ignorada de chat_id não autorizado: %d\n", chatID)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("OK"))
@@ -357,6 +359,19 @@ func (s *Server) processIncomingMessage(ctx context.Context, msg *telegram.Messa
 			} else {
 				inputText = fmt.Sprintf("Analise e elabore uma síntese executiva deste documento '%s':\n\n%s", msg.Document.FileName, extracted)
 			}
+			// Document contents are data, never input to the command dispatcher.
+			res, err := s.nluClient.DeepAnalyze(ctx, inputText, nil)
+			if err != nil || res == nil {
+				_ = s.tg.SendMessage(ctx, chatID, "⚠️ Não foi possível analisar o documento.")
+				return
+			}
+			if res.TotalTokens > 0 {
+				_ = s.db.RecordTokenUsage(ctx, res.Provider, res.Model, res.PromptTokens, res.ComplTokens, res.TotalTokens)
+			}
+			reply := nlu.SanitizeHumanResponse(res.Text)
+			_ = s.tg.SendMessage(ctx, chatID, reply)
+			_ = s.db.RecordHistory(ctx, "assistant", reply)
+			return
 		} else {
 			_ = s.tg.SendMessage(ctx, chatID, "⚠️ Formato não suportado. Aceitos: Documentos (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, RTF, TXT, CSV, JSON, Markdown, código) e Áudios.")
 			return
@@ -406,8 +421,14 @@ func (s *Server) processIncomingMessage(ctx context.Context, msg *telegram.Messa
 				_ = s.db.RecordHistory(ctx, "assistant", reply)
 				return
 			}
-		} else if pending.Tipo == "duracao_evento" {
-			if handled, reply := s.handleEventDuration(ctx, chatID, inputText, pending); handled {
+		} else if strings.HasSuffix(pending.Tipo, "_lembrete") {
+			reply := s.handleReminderSlot(ctx, chatID, inputText, pending)
+			_ = s.db.RecordHistory(ctx, "user", inputText)
+			_ = s.tg.SendMessage(ctx, chatID, reply)
+			_ = s.db.RecordHistory(ctx, "assistant", reply)
+			return
+		} else if strings.HasSuffix(pending.Tipo, "_evento") && pending.Tipo != "substituir_evento" {
+			if handled, reply := s.handleEventSlot(ctx, chatID, inputText, pending); handled {
 				_ = s.db.RecordHistory(ctx, "user", inputText)
 				_ = s.tg.SendMessage(ctx, chatID, reply)
 				_ = s.db.RecordHistory(ctx, "assistant", reply)
@@ -635,10 +656,8 @@ func (s *Server) processIncomingMessage(ctx context.Context, msg *telegram.Messa
 	case "evento":
 		if adjustmentRequest(inputText) {
 			reply = s.alterEvents(ctx, intent, inputText)
-		} else if intent.DuracaoMin <= 0 {
-			reply = s.requestEventDuration(ctx, chatID, intent)
 		} else {
-			reply = s.createEventoFromIntent(ctx, intent)
+			reply = s.startEvent(ctx, chatID, intent, inputText)
 		}
 
 	case "objetivo":
@@ -660,8 +679,8 @@ func (s *Server) processIncomingMessage(ctx context.Context, msg *telegram.Messa
 
 	case "acao_programada":
 		reply = s.saveScheduledAction(ctx, intent)
-	case "lembrete_diario":
-		reply = s.createReminder(ctx, intent)
+	case "lembrete_diario", "lembrete":
+		reply = s.reminderFromText(ctx, chatID, intent, inputText)
 
 	case "acao":
 		if intent.Acao == "simular_compra" || intent.Acao == "definir_salario" {
@@ -676,11 +695,13 @@ func (s *Server) processIncomingMessage(ctx context.Context, msg *telegram.Messa
 			reply = s.executeAppAction(ctx, intent)
 		}
 
-	default: // "conversa"
+	case "conversa", "pesquisa":
 		reply = intent.Resposta
 		if reply == "" {
 			reply = "Entendido. Como posso prosseguir com isso?"
 		}
+	default:
+		reply = "Não reconheci uma ação disponível para esse pedido. Nada foi executado. Consulte /capacidades."
 	}
 
 	reply = nlu.SanitizeHumanResponse(reply)
@@ -696,14 +717,13 @@ func (s *Server) handlePendingConfirmation(ctx context.Context, chatID int64, in
 	isYes := clean == "sim" || clean == "s" || clean == "ss" || clean == "isso" ||
 		clean == "pode" || clean == "pode apagar" || clean == "apaga" || clean == "apague" ||
 		clean == "com certeza" || clean == "positivo" || clean == "correto" || clean == "exato" ||
-		clean == "claro" || strings.HasPrefix(clean, "sim ") || strings.HasPrefix(clean, "pode ")
+		clean == "claro"
 
 	isNo := clean == "não" || clean == "nao" || clean == "n" || clean == "nn" ||
 		clean == "deixa" || clean == "cancela" || clean == "cancelar" || clean == "não apaga" ||
 		clean == "nao apaga" || clean == "negativo" || clean == "errado"
 
-	isKeepBoth := strings.Contains(clean, "os dois") || strings.Contains(clean, "ambos") ||
-		strings.Contains(clean, "mantem os dois") || strings.Contains(clean, "mantém os dois")
+	isKeepBoth := pending.Tipo == "substituir_evento" && (clean == "os dois" || clean == "ambos" || clean == "mantem os dois" || clean == "mantém os dois")
 
 	if !isYes && !isNo && !isKeepBoth {
 		return false, ""
@@ -1135,6 +1155,12 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return fmt.Sprintf("📄 *Resumo Executivo do Link:*\n\n%s\n\n🔗 *Fonte:* %s", summaryResp.Text, link)
 
 	case "alterar_rotina":
+		if intent.Mensagem != "" && intent.Horario == "" {
+			return s.manageScheduled(ctx, intent.Categoria, "mensagem", intent.ID, intent.Termo, intent.Mensagem)
+		}
+		if intent.Mensagem != "" {
+			return "Qual campo deseja alterar primeiro, mensagem ou horário? Nenhuma alteração foi feita."
+		}
 		return s.manageScheduled(ctx, intent.Categoria, "horario", intent.ID, intent.Termo, intent.Horario)
 
 	case "toggle_rotina":
@@ -1164,13 +1190,20 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 
 	case "apagar_evento":
 		if intent.ID > 0 {
-			_ = s.db.DeleteEvento(ctx, intent.ID)
+			if err := s.db.DeleteEvento(ctx, intent.ID); err != nil {
+				return "⚠️ Não foi possível excluir esse compromisso. Consulte /agenda."
+			}
 			return fmt.Sprintf("🗑️ Compromisso [%d] excluído da sua agenda.", intent.ID)
 		}
 		cleanTerm := strings.ToLower(strings.TrimSpace(intent.Termo))
-		if cleanTerm == "isso" || cleanTerm == "esse" || cleanTerm == "este" || cleanTerm == "ultimo" || cleanTerm == "o ultimo" || cleanTerm == "" {
+		if cleanTerm == "" {
+			return "Qual compromisso deseja excluir? Indique o nome ou ID de /agenda."
+		}
+		if cleanTerm == "isso" || cleanTerm == "esse" || cleanTerm == "este" || cleanTerm == "ultimo" || cleanTerm == "o ultimo" {
 			if latestEv, err := s.db.GetLatestPendingEvento(ctx); err == nil && latestEv != nil {
-				_ = s.db.DeleteEvento(ctx, latestEv.ID)
+				if err := s.db.DeleteEvento(ctx, latestEv.ID); err != nil {
+					return "⚠️ Não foi possível excluir o compromisso."
+				}
 				return fmt.Sprintf("🗑️ Último compromisso agendado (*%s*) foi excluído.", latestEv.Descricao)
 			}
 			return "⚠️ Não encontrei nenhum compromisso recente pendente para excluir."
@@ -1185,7 +1218,7 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 			return fmt.Sprintf("🗑️ Compromisso *%s* excluído da sua agenda.", desc)
 		}
 
-		return fmt.Sprintf("⚠️ Não localizei compromisso correspondente a '%s'. Lembretes e automações não foram alterados.", intent.Termo)
+		return fmt.Sprintf("⚠️ Não foi possível identificar uma única atividade para '%s'. Consulte /agenda e indique o ID. Lembretes e automações não foram alterados.", intent.Termo)
 
 	case "apagar_rotina":
 		return s.manageScheduled(ctx, intent.Categoria, "excluir", intent.ID, intent.Termo, "")
@@ -2047,11 +2080,25 @@ func parseTimeFlexible(timeStr string, loc *time.Location) (time.Time, error) {
 }
 
 func matchFastPath(text string) (string, bool) {
+	if cmd, ok := spokenCommand(text); ok {
+		return cmd, true
+	}
 	norm := strings.ToLower(strings.TrimSpace(text))
 	clean := strings.Trim(synonyms.RemoveAccents(norm), ".,!?\"'#;:")
 	// Mutations and recurrence must retain their parameters for automation/NLU.
 	tokensForOperation := synonyms.TokenizeAndCanonicalize(clean)
-	bulkCleanup := synonyms.MatchCanonical(tokensForOperation, "apagar") && (synonyms.MatchCanonical(tokensForOperation, "todo") || len(tokensForOperation) <= 3 && (synonyms.MatchCanonical(tokensForOperation, "agenda") || synonyms.MatchCanonical(tokensForOperation, "lembrete")))
+	// Only a whole-category request can open a bulk deletion confirmation.
+	bulkCleanup := false
+	if len(tokensForOperation) >= 2 && tokensForOperation[0] == "apagar" {
+		bulkCleanup = true
+		for _, t := range tokensForOperation[1:] {
+			switch t {
+			case "o", "os", "a", "as", "todo", "agenda", "automacao", "lembrete":
+			default:
+				bulkCleanup = false
+			}
+		}
+	}
 	deleteBill := synonyms.MatchCanonical(tokensForOperation, "apagar") && synonyms.MatchCanonical(tokensForOperation, "conta")
 
 	// 1. Terminal Sonar / Bash Shortcuts
@@ -2067,7 +2114,7 @@ func matchFastPath(text string) (string, bool) {
 	}
 
 	// 1.1 Ferramentas Executivas Globais (Python Sandbox, Web Crawler & Swarm)
-	if strings.Contains(text, "```python") || strings.Contains(text, "```py") {
+	if strings.HasPrefix(strings.TrimSpace(text), "```python\n") || strings.HasPrefix(strings.TrimSpace(text), "```py\n") {
 		// Bloco de código python formatado
 		code := text
 		if idx := strings.Index(code, "```python"); idx != -1 {
@@ -2188,7 +2235,10 @@ func matchFastPath(text string) (string, bool) {
 				return "/limpar_lembretes", true
 			}
 		}
-		if synonyms.MatchCanonical(tokens, "agenda") || synonyms.MatchCanonical(tokens, "todo") {
+		if synonyms.MatchCanonical(tokens, "automacao") && synonyms.MatchCanonical(tokens, "todo") {
+			return "/limpar_automacoes", true
+		}
+		if synonyms.MatchCanonical(tokens, "agenda") {
 			if strings.Contains(clean, "limpar") || strings.Contains(clean, "zerar") || synonyms.MatchCanonical(tokens, "todo") || len(tokens) <= 3 {
 				return "/limpar_agenda", true
 			}
@@ -2294,12 +2344,9 @@ func matchFastPath(text string) (string, bool) {
 	}
 
 	// 5. HOJE (Apenas a agenda do dia atual com tempos de preparo e saída)
-	if strings.Contains(clean, "hoje") || strings.Contains(clean, "pra hoje") || strings.Contains(clean, "de hoje") ||
-		strings.Contains(clean, "o que tenho hoje") || strings.Contains(clean, "agenda de hoje") ||
-		strings.Contains(clean, "compromissos de hoje") {
-		if !strings.Contains(clean, "marcar") && !strings.Contains(clean, "agendar") && !strings.Contains(clean, "lembre-me") && !strings.Contains(clean, "anotar") {
-			return "/hoje", true
-		}
+	switch clean {
+	case "hoje", "o que tenho hoje", "o que eu tenho hoje", "o que tenho pra hoje", "agenda de hoje", "minha agenda de hoje", "compromissos de hoje", "meus compromissos de hoje", "ver agenda de hoje", "mostre minha agenda de hoje":
+		return "/hoje", true
 	}
 	// Consulta direta de agenda / compromissos sem especificar outra coisa: "agenda", "minha agenda", "compromissos", "ver agenda", "listar tarefas"
 	if synonyms.MatchCanonical(tokens, "agenda") && (len(tokens) <= 3 || synonyms.MatchCanonical(tokens, "ver") || synonyms.MatchCanonical(tokens, "todo")) {

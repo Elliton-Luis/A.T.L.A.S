@@ -40,7 +40,9 @@ Também pode dizer: "Meu plano é estudar inglês por meia hora."
 		"proatividade": `*Avisos e envios programados*
 *Lembretes: mensagens fixas*
 /lembretes — listar só lembretes
-/lembrete criar 09:00 beber água — criar mensagem fixa
+/lembrete criar 09:00 beber água — mensagem diária
+/lembrete criar hoje 19:00 beber água — mensagem única (também aceita amanhã ou AAAA-MM-DD)
+/lembrete <ID> mensagem novo texto — altera o conteúdo sem mudar a programação
 /lembrete <ID> horario HH:MM — mudar horário
 /lembrete <ID> pausar ou ativar — controlar envio
 /lembrete <ID> excluir — excluir só esse lembrete

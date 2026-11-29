@@ -642,7 +642,14 @@ func (db *DB) DeleteRoutineByName(ctx context.Context, term string) (string, err
 
 // DeleteEvento removes an event by ID.
 func (db *DB) DeleteEvento(ctx context.Context, id int64) error {
-	_, err := db.ExecContext(ctx, "DELETE FROM eventos WHERE id = ?", id)
+	res, err := db.ExecContext(ctx, "DELETE FROM eventos WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 
@@ -670,19 +677,30 @@ func (db *DB) FindEventoByDesc(ctx context.Context, term string) (int64, string,
 	return id, desc, err
 }
 
-// DeleteEventosByDesc searches and deletes all pending events matching a description term.
+// DeleteEventosByDesc removes the occurrences of one unambiguous activity.
+// The lookup and deletion share a statement, so a partial name never picks
+// the most recent of two different activities.
 func (db *DB) DeleteEventosByDesc(ctx context.Context, term string) (int64, string, error) {
-	var desc string
-	err := db.QueryRowContext(ctx, "SELECT descricao FROM eventos WHERE descricao LIKE ? AND status = 'pendente' ORDER BY id DESC LIMIT 1", "%"+term+"%").Scan(&desc)
+	term = strings.TrimSpace(term)
+	if term == "" {
+		return 0, "", sql.ErrNoRows
+	}
+	rows, err := db.QueryContext(ctx, `DELETE FROM eventos WHERE status='pendente' AND descricao=(
+	 SELECT MIN(descricao) FROM eventos WHERE status='pendente' AND instr(lower(descricao), lower(?)) > 0
+	 HAVING COUNT(DISTINCT descricao)=1) RETURNING descricao`, term)
 	if err != nil {
 		return 0, "", err
 	}
-	res, err := db.ExecContext(ctx, "DELETE FROM eventos WHERE descricao = ? AND status = 'pendente'", desc)
-	if err != nil {
-		return 0, desc, err
+	defer rows.Close()
+	var count int64
+	var desc string
+	for rows.Next() {
+		if err := rows.Scan(&desc); err != nil {
+			return 0, "", err
+		}
+		count++
 	}
-	affected, _ := res.RowsAffected()
-	return affected, desc, nil
+	return count, desc, rows.Err()
 }
 
 // GetLatestRoutine returns the most recently created routine.
@@ -727,6 +745,19 @@ func (db *DB) ClearAllRoutines(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// UpdateReminderText preserves the schedule and restricts the update to literal reminders.
+func (db *DB) UpdateReminderText(ctx context.Context, id int64, name, payload string) error {
+	res, err := db.ExecContext(ctx, "UPDATE rotinas_proativas SET nome=?,prompt_custom=? WHERE id=? AND tipo='lembrete'", name, payload, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return err
 }
 
 // UpdateRoutineTime changes the scheduled hour of a routine.

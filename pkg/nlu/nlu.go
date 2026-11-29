@@ -390,11 +390,12 @@ Aceite variações naturais como: "marque", "anote", "agende", "crie um compromi
   "dia_semana": 0 a 6 (se for apenas um dia da semana, 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb),
   "dias_semana": [1, 2, 3] (obrigatório quando o usuário indicar múltiplos dias ou exceções na semana, ex: "segunda a sexta" -> [1,2,3,4,5], "exceto domingo e segunda" -> [2,3,4,5,6], "terça e quinta" -> [2,4]),
   "dia_mes": 1 a 31 (use apenas se frequencia for "mensal"),
-  "estimativa_deslocamento_min": 25,
-  "estimativa_preparo_min": 35,
+  "estimativa_deslocamento_min": minutos informados ou null,
+  "estimativa_preparo_min": minutos informados ou null,
   "substituir_evento_id": 0
 }
 Para novo compromisso, a duração deve vir do usuário. Se faltar, duracao_min=0: o bot pergunta antes de salvar.
+Mesmo incompleto, devolva o tipo evento para iniciar um rascunho. Não invente dia, hora, preparo ou trajeto. Use data YYYY-MM-DD se só o dia foi informado; omita horario_oficial até conhecer data e hora.
 "Dura 2-3 horas", "de 2 a 3 horas", "entre 2 e 3 horas": sempre considere o limite superior, 180 minutos. Um horário de início como "às 18h" NÃO é duração.
 Preserve duração ao alterar apenas horário/dia. Para mudar a duração, use acao alterar_evento e duracao_min, ou o mesmo campo em cada alteração do lote.
 5.1. CONSULTAR E ALTERAR COMPROMISSOS:
@@ -416,16 +417,19 @@ Adicionar um novo dia/horário de Aula é tipo evento, sem substituir_evento_id.
   "prazo": "YYYY-MM-DD HH:MM:SS" ou ""
 }
 
-7. Para lembretes diários recorrentes de TEXTO FIXO (ex: "todo dia às 09:00 me lembre de tomar creatina"):
+7. Para lembretes de TEXTO FIXO, pontuais ou recorrentes:
 {
   "tipo": "lembrete_diario",
   "complexidade": "simples",
   "horario": "HH:MM",
-  "mensagem": "Mensagem exata a ser disparada todo dia"
+  "frequencia": "pontual" ou "diario" ou "semanal",
+  "data": "YYYY-MM-DD somente para pontual",
+  "mensagem": "Mensagem a ser enviada"
 }
-Pode incluir frequencia diario/semanal e dias_semana. O texto é literal: mesmo contendo "liturgia", não execute a ferramenta se foi pedido um lembrete para ler/rezar.
+"Me lembre só hoje às 19h de beber água" é pontual com data de hoje. Nunca transforme um pedido sem recorrência em diário. O texto é literal: mesmo contendo "liturgia", não execute a ferramenta se foi pedido um lembrete para ler/rezar.
 Listagens: listar_lembretes mostra apenas mensagens fixas; listar_automacoes mostra apenas ações programadas.
 Para alterar_rotina, toggle_rotina ou apagar_rotina, informe categoria="lembrete" ou "automacao" conforme o contexto e ID real. Nunca misture com IDs de compromissos/tarefas.
+Para alterar o texto de um lembrete, use alterar_rotina com mensagem (sem horario). Para mudar só o horário, use horario sem mensagem.
 limpar_lembretes exclui apenas mensagens fixas; limpar_automacoes exclui apenas automações. Ambas têm confirmação. O termo genérico "rotina" sem alvo específico pede esclarecimento.
 
 7.1. Para EXECUTAR UMA FERRAMENTA e enviar seu resultado periodicamente (liturgia, briefing, emails, santo, versículo, notícias):
@@ -516,6 +520,7 @@ Para pedidos concretos, use a ação real. Terminal: executar_terminal com termo
 }
 
 9. Para conversa, reflexão, debate ou pesquisa aprofundada:
+Pedido explícito de um debate entre perspectivas: acao deliberar com o tema em termo. Para dialogar com o próprio usuário, use conversa. Para operação indisponível, explique o limite e indique /capacidades; nunca declare execução como conversa.
 {
   "tipo": "conversa" ou "pesquisa",
   "complexidade": "simples" ou "pesada" ou "pesquisa" (use "pesquisa" quando for solicitação de estudo aprofundado, pesquisa extensa, artigos, dossiê ou resumo detalhado),
