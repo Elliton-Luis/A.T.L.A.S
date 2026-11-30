@@ -7,6 +7,10 @@ import (
 
 // Dicionário de Sinônimos e Mapeamento Canônico
 var canonicalMap = map[string]string{
+	"oi":  "saudacao",
+	"ola": "saudacao",
+	"opa": "saudacao",
+	"eai": "saudacao",
 	// Verbos de Exclusão / Limpeza -> "apagar"
 	"apagar":   "apagar",
 	"apague":   "apagar",

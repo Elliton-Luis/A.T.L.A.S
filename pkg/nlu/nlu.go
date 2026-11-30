@@ -452,6 +452,7 @@ NUNCA classifique como evento ou lembrete textual. Exemplo: "me mande a liturgia
 }
 Para todos os dias, omita dias_semana. Para exceções, enumere apenas os dias desejados.
 Para mudar/cancelar rotina existente, use alterar_rotina/apagar_rotina e ID existente.
+Para pausar ou cancelar um envio identificado pelo nome, use tipo acao, acao pausar_envio, termo com o nome ou a mensagem do envio e categoria lembrete, automacao ou envio (se o tipo for desconhecido). Só exclua quando solicitado explicitamente. Saudações isoladas podem usar acao saudacao.
 "Mude para 8h" ou "cancele esse envio" refere-se à rotina discutida no histórico; se ambíguo, pergunte.
 Para briefing imediato use tipo acao, acao briefing. Briefing usa agenda, rotinas, metas e contas reais.
 Email aceita filtros por remetente, assunto, hoje/ontem e desde YYYY-MM-DD; preserve esses filtros em termo.

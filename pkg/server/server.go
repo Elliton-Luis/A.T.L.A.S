@@ -969,6 +969,10 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return s.recordExpenses(ctx, intent.Despesas)
 	case "total_gastos":
 		return s.expensesTotal(ctx, intent.Data)
+	case "pausar_envio":
+		return s.pauseNamedSend(ctx, intent.Categoria, intent.Termo)
+	case "saudacao":
+		return "Olá! Como posso ajudar?"
 	case "orientar_reset_banco":
 		return resetInstructions
 	case "ver_dia":
@@ -1307,6 +1311,17 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 	cmd := strings.ToLower(parts[0])
 
 	switch cmd {
+	case "/oi", "/pausar_envio":
+		intent := &nlu.IntentResult{Acao: "saudacao"}
+		if cmd == "/pausar_envio" {
+			intent.Acao = "pausar_envio"
+			if len(parts) > 2 {
+				intent.Categoria, intent.Termo = parts[1], strings.Join(parts[2:], " ")
+			}
+		}
+		text := s.executeAppAction(ctx, intent)
+		_ = s.tg.SendMessage(ctx, chatID, text)
+		_ = s.db.RecordHistory(ctx, "assistant", text)
 	case "/gastos":
 		text := s.expensesTotal(ctx, strings.TrimSpace(strings.TrimPrefix(cmdText, parts[0])))
 		_ = s.tg.SendMessage(ctx, chatID, text)

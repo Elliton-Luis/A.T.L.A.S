@@ -11,7 +11,53 @@ import (
 	"atlas/pkg/database"
 	"atlas/pkg/nlu"
 	"atlas/pkg/scheduler"
+	"atlas/pkg/synonyms"
 )
+
+func scheduledName(text string) string {
+	return strings.Join(strings.Fields(synonyms.RemoveAccents(strings.ToLower(strings.Trim(text, " \t.!?\"'“”‘’")))), " ")
+}
+
+func (s *Server) pauseNamedSend(ctx context.Context, kind, name string) string {
+	name = scheduledName(name)
+	if kind != "lembrete" && kind != "automacao" && kind != "envio" || name == "" {
+		return "Qual envio devo pausar? Consulte /lembretes ou /automacoes."
+	}
+	routines, err := s.db.GetAllRoutines(ctx)
+	if err != nil {
+		return "Não consegui consultar os envios."
+	}
+	var matches []database.RotinaProativa
+	for _, r := range routines {
+		category := scheduler.RoutineKind(r)
+		if kind != "envio" && category != kind {
+			continue
+		}
+		match := scheduledName(r.Nome) == name
+		if !match && category == "lembrete" {
+			if reminder, err := scheduler.DecodeReminder(r); err == nil {
+				match = scheduledName(reminder.Message) == name
+			}
+		}
+		if match {
+			matches = append(matches, r)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "Não encontrei esse envio. Consulte /lembretes ou /automacoes para ver os nomes."
+	case 1:
+		r := matches[0]
+		return s.manageScheduled(ctx, scheduler.RoutineKind(r), "pausar", r.ID, "", "")
+	default:
+		var out strings.Builder
+		out.WriteString("Encontrei mais de um envio com esse nome. Qual devo pausar?")
+		for _, r := range matches {
+			fmt.Fprintf(&out, "\n/%s %d pausar — %s, %s", scheduler.RoutineKind(r), r.ID, r.Nome, r.Horario)
+		}
+		return out.String()
+	}
+}
 
 func (s *Server) scheduledList(ctx context.Context, kind string) string {
 	routines, err := s.db.GetAllRoutines(ctx)
@@ -194,13 +240,9 @@ func (s *Server) manageScheduled(ctx context.Context, kind, operation string, id
 	case "excluir":
 		err = s.db.DeleteRoutine(ctx, r.ID)
 	case "pausar":
-		if r.Ativo != 0 {
-			_, err = s.db.ToggleRoutine(ctx, r.ID)
-		}
+		err = s.db.SetRoutineActive(ctx, r.ID, false)
 	case "ativar":
-		if r.Ativo == 0 {
-			_, err = s.db.ToggleRoutine(ctx, r.ID)
-		}
+		err = s.db.SetRoutineActive(ctx, r.ID, true)
 	case "toggle":
 		_, err = s.db.ToggleRoutine(ctx, r.ID)
 	default:

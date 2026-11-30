@@ -764,6 +764,23 @@ func (db *DB) UpdateRoutineTime(ctx context.Context, id int64, newTime string) e
 	return err
 }
 
+func (db *DB) SetRoutineActive(ctx context.Context, id int64, active bool) error {
+	value := 0
+	if active {
+		value = 1
+	}
+	result, err := db.ExecContext(ctx, "UPDATE rotinas_proativas SET ativo = ? WHERE id = ?", value, id)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 // ToggleRoutine enables or disables a routine.
 func (db *DB) ToggleRoutine(ctx context.Context, id int64) (bool, error) {
 	var current int

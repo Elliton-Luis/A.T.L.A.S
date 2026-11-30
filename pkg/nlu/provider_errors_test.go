@@ -76,6 +76,22 @@ func TestAuthenticationFailureDoesNotLoopAcrossModels(t *testing.T) {
 	}
 }
 
+func TestProviderJSONRejectionUsesAlternateModel(t *testing.T) {
+	client := NewClient("test", "", "", 450, 350, 500)
+	calls := 0
+	client.httpClient.Transport = catalogTransport(func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return providerResponse(400, `{"error":{"code":"json_validate_failed"}}`), nil
+		}
+		return providerResponse(200, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"tipo\":\"acao\",\"acao\":\"listar_tarefas\"}"}}]}`), nil
+	})
+	intent, err := client.ParseIntent(context.Background(), "Liste minhas tarefas", "2026-11-29", nil, nil, nil, nil)
+	if err != nil || intent.Acao != "listar_tarefas" || calls != 2 {
+		t.Fatal(intent, err, calls)
+	}
+}
+
 func TestReasoningOnlyIsNeverAUserFacingAnswer(t *testing.T) {
 	client := NewClient("test", "", "", 450, 350, 500)
 	client.httpClient.Transport = catalogTransport(func(*http.Request) (*http.Response, error) {

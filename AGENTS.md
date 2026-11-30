@@ -25,3 +25,6 @@ Este arquivo define as regras fundamentais de desenvolvimento e comportamento do
 * Suportar exclusões contextuais: "delete isso", "cancele o último", "apague o dentista", "delete tudo".
 * Suportar múltiplos dias e exceções na semana: "segunda a sexta", "exceto domingo e segunda".
 * Se um compromisso tiver múltiplas ocorrências (recorrente), deletar todas ao receber ordem de exclusão.
+
+## 4. Publicação
+* Ao concluir e validar alterações solicitadas, faça commit e push para `origin`. Inclua apenas mudanças pertinentes e respeite instruções específicas da tarefa. O push para `main` pode acionar o deploy automático na Vercel.

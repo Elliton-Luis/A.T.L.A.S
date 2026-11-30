@@ -33,7 +33,8 @@ var ErrNoFinalAnswer = errors.New("provedor não retornou uma resposta final")
 
 func modelFallbackAllowed(err error) bool {
 	var api *ProviderError
-	return errors.As(err, &api) && (api.Status == 429 || api.Status == 404 || api.Status >= 500) || errors.Is(err, ErrTruncated) || errors.Is(err, ErrNoFinalAnswer)
+	return errors.As(err, &api) && (api.Status == 429 || api.Status == 404 || api.Status >= 500 ||
+		(api.Status == 400 && api.Code == "json_validate_failed")) || errors.Is(err, ErrTruncated) || errors.Is(err, ErrNoFinalAnswer)
 }
 
 func IsProviderFailure(err error) bool {

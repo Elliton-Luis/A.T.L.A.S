@@ -16,6 +16,7 @@ import (
 // example, "debate sobre apagar lembretes" must not start a bulk deletion.
 var debateRequest = regexp.MustCompile(`(?i)^(?:debata|vamos debater|quero debater|(?:fa[çc]a|inicie|quero|promova) (?:um )?debate|debate)(?:\s+(?:sobre\s+)?(.+))?$`)
 var scheduledDelete = regexp.MustCompile(`(?i)^(?:apague|apagar|exclua|excluir|remova|remover|cancele|cancelar|delete)\s+(?:o |a )?(lembrete|compromisso|evento|automa[çc][aã]o)\s+(?:id\s*)?#?(\d+)[.!]?$`)
+var namedPause = regexp.MustCompile(`(?i)^(?:cancele|cancela|cancelar|pause|pausa|pausar|desative|desativa|desativar|suspenda|suspende|suspender)\s+(?:o\s+|a\s+)?(aviso|lembrete|notifica[çc][aã]o|envio|automa[çc][aã]o)\s+(?:(?:de|do|da|para|pra)\s+)?(.+)$`)
 var scheduledEdit = regexp.MustCompile(`(?i)^(?:mude|altere|troque|ajuste)\s+(?:o hor[aá]rio d[oa] |o |a )?(lembrete|automa[çc][aã]o)\s+(?:id\s*)?#?(\d+)\s+para\s+(?:[àa]s\s+)?(\d{1,2}(?::\d{2}|h(?:\d{2})?)?)[.!]?$`)
 
 const reminderPrefix = `(?i)^(?:me (?:lembre|lembra|avise)|lembre-me|(?:crie|criar|quero) (?:um )?lembrete)\s+`
@@ -39,12 +40,28 @@ func spokenCommand(text string) (string, bool) {
 		}
 		return "/" + kind + " " + m[2] + " excluir", true
 	}
+	if m := namedPause.FindStringSubmatch(text); m != nil {
+		kind := synonyms.RemoveAccents(strings.ToLower(m[1]))
+		if kind != "lembrete" && kind != "automacao" {
+			kind = "envio"
+		}
+		name := scheduledName(m[2])
+		// Keep the existing parser for requests qualifying an automated feed
+		// by frequency, such as "cancele o envio diário da liturgia".
+		if !strings.HasPrefix(name, "diario ") && !strings.HasPrefix(name, "diaria ") && !strings.HasPrefix(name, "semanal ") {
+			return "/pausar_envio " + kind + " " + m[2], true
+		}
+	}
 	if m := scheduledEdit.FindStringSubmatch(text); m != nil {
 		if hour := extractRoutineTime("as " + m[3]); hour != "" {
 			return "/" + synonyms.RemoveAccents(strings.ToLower(m[1])) + " " + m[2] + " horario " + hour, true
 		}
 	}
 	clean := synonyms.RemoveAccents(strings.ToLower(text))
+	switch strings.Join(synonyms.TokenizeAndCanonicalize(clean), " ") {
+	case "saudacao", "saudacao atlas", "atlas saudacao", "bom dia", "boa tarde", "boa noite", "e ai", "tudo bem":
+		return "/oi", true
+	}
 	if !recurringWords.MatchString(clean) && !strings.Contains(clean, "depois de amanha") {
 		if lead := reminderLead.FindStringIndex(text); lead != nil {
 			argument := text[lead[1]:]
