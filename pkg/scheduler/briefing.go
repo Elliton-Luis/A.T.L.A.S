@@ -72,7 +72,7 @@ func (e *Engine) briefingSection(ctx context.Context, day time.Time, item Action
 		}
 		return text, err
 	}
-	cacheable := item.Action == "liturgia" || item.Action == "santo_do_dia" || item.Action == "versiculo_biblico" || item.Action == "noticias_resumo"
+	cacheable := item.Action == "liturgia" || item.Action == "santo_do_dia" || item.Action == "palavra_do_dia" || item.Action == "versiculo_biblico" || item.Action == "noticias_resumo"
 	key := item.Action + ":" + item.Term
 	date := day.Format("2006-01-02")
 	if cacheable {

@@ -1001,6 +1001,13 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return sectorHelp(intent.Termo)
 	case "listar_tarefas", "anotar_tarefas", "concluir_tarefa":
 		return s.taskAction(ctx, intent)
+	case "palavra_do_dia", "palavra":
+		text, err := web.FetchPalavraDoDia(ctx)
+		if err != nil {
+			log.Printf("[Erro Palavra do Dia] %v\n", err)
+			return "⚠️ Não foi possível carregar a palavra do dia no momento."
+		}
+		return "📖 *Palavra do dia*\n" + text
 	case "santo_do_dia", "santo":
 		santoText, err := catholic.FetchSantoDoDia(ctx)
 		if err != nil {
@@ -1398,6 +1405,10 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		}
 		_ = s.tg.SendMessage(ctx, chatID, text)
 
+	case "/palavra":
+		_ = s.tg.SendChatAction(ctx, chatID, "typing")
+		_ = s.tg.SendMessage(ctx, chatID, s.executeAppAction(ctx, &nlu.IntentResult{Acao: "palavra_do_dia"}))
+		return
 	case "/santo":
 		_ = s.tg.SendChatAction(ctx, chatID, "typing")
 		text, err := catholic.FetchSantoDoDia(ctx)
@@ -2274,6 +2285,11 @@ func matchFastPath(text string) (string, bool) {
 				return "/limpar_agenda", true
 			}
 		}
+	}
+
+	// Palavra do dia (vocabulário)
+	if synonyms.MatchCanonical(tokens, "palavra_do_dia") || strings.Contains(clean, "palavra do dia") || strings.Contains(clean, "palavra de hoje") || strings.Contains(clean, "palavra diaria") {
+		return "/palavra", true
 	}
 
 	// 3. Santo do Dia, Bíblia Católica & Vulgata, Liturgia

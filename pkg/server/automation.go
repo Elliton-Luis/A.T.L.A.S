@@ -68,12 +68,14 @@ func routineAction(text string) (string, string) {
 		return "ler_emails", ""
 	case strings.Contains(clean, "santo do dia"):
 		return "santo_do_dia", ""
+	case strings.Contains(clean, "palavra do dia") || strings.Contains(clean, "palavra de hoje") || strings.Contains(clean, "vocabulario"):
+		return "palavra_do_dia", ""
 	}
 	return "", ""
 }
 
 func actionRoutineName(action, term string) string {
-	names := map[string]string{"briefing": "Briefing matinal", "liturgia": "Liturgia diária", "liturgia_das_horas": "Liturgia das Horas", "ler_emails": "Radar de emails", "santo_do_dia": "Santo do dia", "versiculo_biblico": "Versículo", "noticias": "Notícias"}
+	names := map[string]string{"briefing": "Briefing matinal", "liturgia": "Liturgia diária", "liturgia_das_horas": "Liturgia das Horas", "ler_emails": "Radar de emails", "santo_do_dia": "Santo do dia", "palavra_do_dia": "Palavra do dia", "versiculo_biblico": "Versículo", "noticias": "Notícias"}
 	name := names[action]
 	if name == "" {
 		return ""
@@ -286,6 +288,8 @@ func (s *Server) executeScheduledAction(ctx context.Context, action scheduler.Ac
 		return catholic.FetchLiturgiaDasHoras(ctx, action.Term, s.cfg.Location)
 	case "santo_do_dia":
 		return catholic.FetchSantoDoDia(ctx)
+	case "palavra_do_dia":
+		return web.FetchPalavraDoDia(ctx)
 	case "versiculo_biblico":
 		return catholic.FetchPassage(ctx, action.Term)
 	case "ler_emails":

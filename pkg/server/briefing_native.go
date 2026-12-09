@@ -55,6 +55,7 @@ func parseSimpleBriefing(text string) (*nlu.IntentResult, bool) {
 	candidates := []candidate{
 		{action: "liturgia", aliases: []string{"liturgia", "evangelho", "leituras do dia"}},
 		{action: "santo_do_dia", aliases: []string{"santo do dia", "santo de hoje", "santo"}},
+		{action: "palavra_do_dia", aliases: []string{"palavra do dia", "palavra de hoje", "palavra diaria", "vocabulario"}},
 		{action: "agenda_completa", aliases: []string{"tudo o que eu tenho que fazer", "tudo que eu tenho que fazer", "tudo o que tenho que fazer", "tudo que tenho que fazer", "tudo o que vou fazer", "tudo que vou fazer", "tudo do meu dia"}},
 		{action: "listar_agenda", aliases: []string{"compromissos", "agenda"}},
 		{action: "listar_tarefas", aliases: []string{"tarefas", "checklist", "metas diarias"}},

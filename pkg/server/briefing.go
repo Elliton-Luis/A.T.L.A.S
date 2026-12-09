@@ -19,7 +19,7 @@ var briefingTitles = map[string]string{
 	"agenda_completa": "Agenda, checklist, envios, metas e contas", "listar_agenda": "Compromissos do dia",
 	"liturgia": "Liturgia do dia", "santo_do_dia": "Santo do dia", "liturgia_das_horas": "Liturgia das Horas",
 	"versiculo_biblico": "Versículo", "pensamento": "Meu pensamento", "ideia": "Pensamento registrado",
-	"noticias_resumo": "Notícias", "resumir_emails": "Resumo dos e-mails", "listar_contas": "Contas",
+	"noticias_resumo": "Notícias", "palavra_do_dia": "Palavra do dia", "resumir_emails": "Resumo dos e-mails", "listar_contas": "Contas",
 	"listar_lembretes": "Lembretes", "listar_automacoes": "Automações", "listar_tarefas": "Checklist diário",
 }
 

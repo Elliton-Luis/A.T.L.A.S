@@ -81,6 +81,7 @@ Também pode dizer: "Veja meus emails de ontem e faça um resumo."
 /ideias — ideias e projetos registrados
 /ideia <ID> — abrir uma ideia
 /noticias <tema> — manchetes com fontes
+/palavra — palavra do dia (significado e origem)
 /resumo <texto> — síntese
 /swarm <tema> — conselho de especialistas
 Envie documentos ou áudios para análise.
@@ -145,7 +146,7 @@ func helpFastPath(text string) (string, bool) {
 		{"/proatividade", []string{"briefing", "lembrete", "automacao", "envios"}},
 		{"/organizar", []string{"rotina", "planejar", "planejamento", "tarefas", "agenda", "metas", "pdf"}},
 		{"/fe", []string{"liturgia", "santo", "biblia", "oracao", "religiao"}},
-		{"/conhecimento", []string{"pesquisa", "ideias", "noticias"}},
+		{"/conhecimento", []string{"pesquisa", "ideias", "noticias", "palavra", "vocabulario"}},
 		{"/financas", []string{"contas", "financas", "pagamento", "fatura"}},
 		{"/sistema", []string{"perfil", "tokens", "backup", "sistema"}},
 	} {

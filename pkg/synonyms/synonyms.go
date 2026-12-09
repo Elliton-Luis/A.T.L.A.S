@@ -223,8 +223,12 @@ var canonicalMap = map[string]string{
 	"santo":      "santo",
 	"santos":     "santo",
 	"santododia": "santo",
-	"padroeiro":  "santo",
-	"padroeira":  "santo",
+
+	// Palavra do dia (vocabulário) -> "palavra_do_dia"
+	"vocabulario":  "palavra_do_dia",
+	"palavradodia": "palavra_do_dia",
+	"padroeiro":    "santo",
+	"padroeira":    "santo",
 
 	// Bíblia Católica e Vulgata -> "versiculo"
 	"versiculo":  "versiculo",
