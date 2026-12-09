@@ -50,6 +50,44 @@ type intentModule struct {
 	text     string
 }
 
+// moduleCommands maps canonical command words from pkg/synonyms to modules:
+// the sentence is split into words and any synonym of a command ("aviso",
+// "alarme" -> lembrete) selects its rules, independently of keyword stems.
+var moduleCommands = map[string][]string{
+	"lembrete":   {"lembrete"},
+	"automacao":  {"lembrete"},
+	"enviar":     {"lembrete"},
+	"diario":     {"lembrete"},
+	"liturgia":   {"lembrete", "consultas"},
+	"santo":      {"lembrete", "consultas"},
+	"versiculo":  {"lembrete", "consultas"},
+	"email":      {"lembrete", "consultas"},
+	"resumir":    {"consultas"},
+	"agenda":     {"agenda"},
+	"agendar":    {"agenda"},
+	"calendario": {"agenda"},
+	"duracao":    {"agenda"},
+	"visao_dia":  {"agenda"},
+	"apagar":     {"agenda", "lembrete"},
+	"briefing":   {"briefing"},
+	"tarefa":     {"checklist"},
+	"meta":       {"checklist", "sistema"},
+	"planejar":   {"plano"},
+	"pdf":        {"pdf"},
+	"exportar":   {"pdf"},
+	"conta":      {"financas"},
+	"pagar":      {"financas"},
+	"gasto":      {"financas"},
+	"salario":    {"financas"},
+	"divida":     {"financas"},
+	"simular":    {"financas"},
+	"capacidade": {"sistema"},
+	"setor":      {"sistema"},
+	"python":     {"sistema"},
+	"debate":     {"sistema"},
+	"ideia":      {"ideia"},
+}
+
 var intentModules = []intentModule{
 	{"ideia", []string{"ideia", "pensamento", "projeto", "insight", "brainstorm", "reflexao", "refletir", "tambem", "complement", "acrescent", "mais um ponto"}, `IDEIAS (método socrático: valide, gere a suma e aponte com polidez um ponto cego ou custo de oportunidade):
 Nova: {"tipo":"ideia","complexidade":"simples" ou "pesada","titulo":"curto","conteudo":"resumo fiel do que o usuário disse","suma_ideia":"suma executiva em tópicos","pergunta_socratica":"pergunta sobre ponto cego ou risco"}
@@ -139,6 +177,16 @@ func detectIntentModules(text string, history []database.ChatMessage) map[string
 		return ' '
 	}, synonyms.RemoveAccents(strings.ToLower(probe))) + " "
 	selected := map[string]bool{}
+	tokens := synonyms.TokenizeAndCanonicalize(probe)
+	for i, token := range tokens {
+		// "me conta uma curiosidade" is the verb contar, not a bill.
+		if token == "conta" && i > 0 && (tokens[i-1] == "me" || tokens[i-1] == "te") {
+			continue
+		}
+		for _, module := range moduleCommands[token] {
+			selected[module] = true
+		}
+	}
 	for _, module := range intentModules {
 		for _, keyword := range module.keywords {
 			if strings.Contains(probe, keyword) {

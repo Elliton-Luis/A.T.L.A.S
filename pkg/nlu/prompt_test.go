@@ -68,3 +68,22 @@ func TestIntentPromptSendsContextOnlyWhenRelevant(t *testing.T) {
 		t.Fatal("conversa livre com módulo errado ou sem catálogo")
 	}
 }
+
+// Command synonyms select modules even without the keyword stems.
+func TestIntentModulesFollowCommandSynonyms(t *testing.T) {
+	cases := map[string]string{
+		"bota um alarme às 7h pra reunião": "lembrete",
+		"quero um alerta pras 15h":         "lembrete",
+		"mostre meus afazeres":             "checklist",
+		"quanto devo de fatura":            "financas",
+		"anota um insight":                 "ideia",
+	}
+	for text, module := range cases {
+		if !detectIntentModules(text, nil)[module] {
+			t.Errorf("%q não selecionou %s", text, module)
+		}
+	}
+	if modules := detectIntentModules("oi, tudo bem? me conta uma curiosidade", nil); len(modules) != 0 {
+		t.Errorf("conversa livre selecionou %v", modules)
+	}
+}
