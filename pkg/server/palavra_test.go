@@ -50,9 +50,9 @@ func TestBriefingRequestWithNewsTopicsAndDollar(t *testing.T) {
 		return strings.Join(parts, ",")
 	}
 	cases := map[string]string{
-		"mas o briefing só tem a liturgia do dia eu queria que tivesse tudo que falamos, as principais noticias sobre, valor do dolar, noticias financeiras, vaticano, palavra do dia, santo do dia, liturgia diária": "liturgia,noticias_resumo:principais,cotacao_dolar,noticias_resumo:mercado financeiro,noticias_resumo:vaticano,palavra_do_dia,santo_do_dia",
+		"mas o briefing só tem a liturgia do dia eu queria que tivesse tudo que falamos, as principais noticias sobre, valor do dolar, noticias financeiras, vaticano, palavra do dia, santo do dia, liturgia diária": "liturgia,noticias_resumo:principais,mercado,noticias_resumo:mercado financeiro,noticias_resumo:vaticano,palavra_do_dia,santo_do_dia",
 		"Configure meu briefing com liturgia e notícias sobre tecnologia às sete":                                "liturgia,noticias_resumo:tecnologia",
-		"Configure meu briefing com as principais notícias sobre economia, notícias do Vaticano e o dólar às 7h": "noticias_resumo:economia,noticias_resumo:vaticano,cotacao_dolar",
+		"Configure meu briefing com as principais notícias sobre economia, notícias do Vaticano e o dólar às 7h": "noticias_resumo:economia,noticias_resumo:vaticano,mercado",
 		"quero meu briefing com notícias de hoje e santo do dia":                                                 "noticias_resumo:principais,santo_do_dia",
 	}
 	for text, want := range cases {

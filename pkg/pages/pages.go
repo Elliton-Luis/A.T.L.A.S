@@ -56,24 +56,51 @@ func BriefingLink(public, secret, date string) string {
 var (
 	urlPattern    = regexp.MustCompile(`https?://[^\s<>"]+`)
 	urlOnly       = regexp.MustCompile(`^https?://\S+$`)
+	mdLink        = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^)\s]+)\)`)
+	mdLinkOnly    = regexp.MustCompile(`^(?:\S+\s+)?\[([^\]\n]+)\]\((https?://[^)\s]+)\)$`)
+	doubleBold    = regexp.MustCompile(`\*\*([^*\n]+)\*\*`)
 	boldPattern   = regexp.MustCompile(`\*([^*\n]+)\*`)
 	italicPattern = regexp.MustCompile(`(^|[\s(])_([^_\n]+)_`)
 	bulletPattern = regexp.MustCompile(`^(?:[•\-–]|\d+\.)\s+`)
 	headerOnly    = regexp.MustCompile(`^\*[^*]+\*$`)
+	// "📜 *1ª Leitura (Is 40,25-31)*": an optional emoji, then bold only.
+	headingLine = regexp.MustCompile(`^(?:[^\p{L}\p{N}\s*_]+\s*)?\*[^*]+\*:?$`)
+	// Liturgy texts glue verse numbers to words ("26Levantai").
+	versePattern = regexp.MustCompile(`(^|[\s.;:!?,”"»’])(\d{1,3})([\p{Lu}″“"«‘])`)
+	// Lowercase continuations only after a clause break ("; 29ele"), so "às 10h" stays.
+	verseLower  = regexp.MustCompile(`([;,:]\s)(\d{1,3})(\p{Ll}{2,})`)
+	sentenceEnd = regexp.MustCompile(`[.!?…][”"»’]?\s+`)
 )
 
-// inline converts Telegram Markdown (*bold*, _italic_) and URLs. A line that
-// is only a URL becomes a short "Abrir em <site>" link.
+func goLink(target, label string) string {
+	return fmt.Sprintf(`<a class="go" href="%s" rel="noopener noreferrer" target="_blank">%s ↗</a>`, html.EscapeString(target), html.EscapeString(label))
+}
+
+// inline converts Telegram Markdown (*bold*, _italic_, [text](url)) and URLs.
+// A line that is only a link becomes a short "Abrir em <site>" button.
 func inline(line string) string {
 	if urlOnly.MatchString(line) {
 		if u, err := url.Parse(line); err == nil && u.Host != "" {
-			host := strings.TrimPrefix(u.Host, "www.")
-			return fmt.Sprintf(`<a class="go" href="%s" rel="noopener noreferrer" target="_blank">Abrir em %s ↗</a>`, html.EscapeString(line), html.EscapeString(host))
+			return goLink(line, "Abrir em "+strings.TrimPrefix(u.Host, "www."))
 		}
+	}
+	if m := mdLinkOnly.FindStringSubmatch(line); m != nil {
+		return goLink(m[2], m[1])
 	}
 	var out strings.Builder
 	last := 0
 	for _, m := range urlPattern.FindAllStringIndex(line, -1) {
+		if m[0] < last {
+			continue
+		}
+		// A Markdown link around this URL: "[text](" precedes it.
+		if md := mdLink.FindStringSubmatchIndex(line[last:]); md != nil && last+md[4] == m[0] {
+			out.WriteString(emphasis(line[last : last+md[0]]))
+			target := line[last+md[4] : last+md[5]]
+			fmt.Fprintf(&out, `<a href="%s" rel="noopener noreferrer" target="_blank">%s</a>`, html.EscapeString(target), emphasis(line[last+md[2]:last+md[3]]))
+			last += md[1]
+			continue
+		}
 		out.WriteString(emphasis(line[last:m[0]]))
 		link := strings.TrimRight(line[m[0]:m[1]], ".,;)")
 		escaped := html.EscapeString(link)
@@ -90,61 +117,86 @@ func inline(line string) string {
 }
 
 func emphasis(text string) string {
-	text = html.EscapeString(text)
+	text = html.EscapeString(doubleBold.ReplaceAllString(text, "*$1*"))
 	text = boldPattern.ReplaceAllString(text, "<strong>$1</strong>")
-	return italicPattern.ReplaceAllString(text, "$1<em>$2</em>")
+	text = italicPattern.ReplaceAllString(text, "$1<em>$2</em>")
+	text = versePattern.ReplaceAllString(text, "$1<sup>$2</sup>$3")
+	return verseLower.ReplaceAllString(text, "$1<sup>$2</sup>$3")
 }
 
-// bodyHTML turns a section's chat text into paragraphs and lists.
+// paragraphs splits a long block (a whole reading) every few sentences.
+func paragraphs(line string) []string {
+	if len([]rune(line)) < 420 {
+		return []string{line}
+	}
+	var out []string
+	start, sentences := 0, 0
+	for _, m := range sentenceEnd.FindAllStringIndex(line, -1) {
+		sentences++
+		if sentences >= 3 && m[1]-start > 240 {
+			out = append(out, strings.TrimSpace(line[start:m[1]]))
+			start, sentences = m[1], 0
+		}
+	}
+	if rest := strings.TrimSpace(line[start:]); rest != "" {
+		out = append(out, rest)
+	}
+	return out
+}
+
+// bodyHTML turns a section's chat text into headings, paragraphs and lists.
+// Each line is its own block: chat text uses line breaks as structure.
 func bodyHTML(body string) string {
 	var out strings.Builder
-	inList, inPara := false, false
-	closeAll := func() {
+	inList, inItalic := false, false
+	closeList := func() {
 		if inList {
 			out.WriteString("</ul>")
 			inList = false
-		}
-		if inPara {
-			out.WriteString("</p>")
-			inPara = false
 		}
 	}
 	for _, raw := range strings.Split(strings.ReplaceAll(body, "\r", ""), "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" {
-			closeAll()
+			closeList()
 			continue
 		}
-		if bulletPattern.MatchString(line) {
-			if inPara {
-				out.WriteString("</p>")
-				inPara = false
+		// Italic spanning lines ("_– verso\n– verso_"): style each line.
+		italic := inItalic
+		if !inItalic && strings.HasPrefix(line, "_") && strings.Count(line, "_")%2 == 1 {
+			line, italic, inItalic = strings.TrimPrefix(line, "_"), true, true
+		}
+		if inItalic && strings.HasSuffix(line, "_") && strings.Count(line, "_")%2 == 1 {
+			line, inItalic = strings.TrimSuffix(line, "_"), false
+		}
+		wrap := func(s string) string {
+			if italic {
+				return "<em>" + s + "</em>"
 			}
+			return s
+		}
+		switch {
+		case headingLine.MatchString(line) && !italic:
+			closeList()
+			out.WriteString(`<h3>` + inline(line) + `</h3>`)
+		case bulletPattern.MatchString(line):
 			if !inList {
 				out.WriteString("<ul>")
 				inList = true
 			}
-			out.WriteString("<li>" + inline(bulletPattern.ReplaceAllString(line, "")) + "</li>")
-			continue
-		}
-		if inList {
-			// Continuation lines (date, link) belong to the previous item.
-			s := out.String()
-			if strings.HasSuffix(s, "</li>") {
-				out.Reset()
-				out.WriteString(strings.TrimSuffix(s, "</li>") + "<br>" + inline(line) + "</li>")
-				continue
+			out.WriteString(`<li><span class="li">` + wrap(inline(bulletPattern.ReplaceAllString(line, ""))) + "</span></li>")
+		case inList:
+			// Continuation lines (source and date, link) belong to the item.
+			s := strings.TrimSuffix(out.String(), "</li>")
+			out.Reset()
+			out.WriteString(s + `<span class="meta">` + wrap(inline(line)) + "</span></li>")
+		default:
+			for _, part := range paragraphs(line) {
+				out.WriteString("<p>" + wrap(inline(part)) + "</p>")
 			}
 		}
-		if inPara {
-			out.WriteString("<br>")
-		} else {
-			out.WriteString("<p>")
-			inPara = true
-		}
-		out.WriteString(inline(line))
 	}
-	closeAll()
+	closeList()
 	return out.String()
 }
 
@@ -234,10 +286,20 @@ summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .t{display:block;font-weight:600;font-size:16px}
 .h{display:block;color:var(--muted);font-size:14px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 details[open] .h{display:none}
-.b{padding:2px 18px 16px;border-top:1px solid var(--line)}
-.b p{margin:12px 0}.b ul{margin:12px 0;padding-left:20px}.b li{margin:0 0 12px}
+.b{padding:6px 20px 20px;border-top:1px solid var(--line);font-size:17px;line-height:1.75}
+.b p{margin:0 0 14px;max-width:64ch}
+.b h3{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin:22px 0 8px}
+.b h3:first-child{margin-top:14px}
+.b ul{list-style:none;margin:12px 0;padding:0}
+.b li{padding:12px 0;border-bottom:1px solid var(--line)}
+.b li:last-child{border-bottom:0}
+.b .li{display:block;font-weight:500}
+.b .meta{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+.b .meta a.go{color:var(--accent)}
+.b em{color:var(--muted)}
+sup{font-size:11px;color:var(--accent);font-weight:600;margin-right:2px;vertical-align:4px;line-height:0}
 a{color:var(--accent);overflow-wrap:anywhere}
-a.go{font-size:14px;font-weight:600;text-decoration:none}
+a.go{display:inline-block;font-size:14px;font-weight:600;text-decoration:none;margin-top:2px}
 strong{font-weight:600}
 footer{color:var(--muted);font-size:13px;margin-top:24px}
 </style>

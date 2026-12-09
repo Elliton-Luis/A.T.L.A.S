@@ -68,8 +68,8 @@ func routineAction(text string) (string, string) {
 		return "ler_emails", ""
 	case strings.Contains(clean, "santo do dia"):
 		return "santo_do_dia", ""
-	case strings.Contains(clean, "dolar") || strings.Contains(clean, "cotacao"):
-		return "cotacao_dolar", ""
+	case strings.Contains(clean, "dolar") || strings.Contains(clean, "cotacao") || strings.Contains(clean, "bitcoin") || strings.Contains(clean, "ibovespa") || strings.Contains(clean, "bolsa de valores"):
+		return "mercado", ""
 	case strings.Contains(clean, "palavra do dia") || strings.Contains(clean, "palavra de hoje") || strings.Contains(clean, "vocabulario"):
 		return "palavra_do_dia", ""
 	}
@@ -77,7 +77,7 @@ func routineAction(text string) (string, string) {
 }
 
 func actionRoutineName(action, term string) string {
-	names := map[string]string{"briefing": "Briefing matinal", "liturgia": "Liturgia diária", "liturgia_das_horas": "Liturgia das Horas", "ler_emails": "Radar de emails", "santo_do_dia": "Santo do dia", "palavra_do_dia": "Palavra do dia", "cotacao_dolar": "Cotação do dólar", "versiculo_biblico": "Versículo", "noticias": "Notícias"}
+	names := map[string]string{"briefing": "Briefing matinal", "liturgia": "Liturgia diária", "liturgia_das_horas": "Liturgia das Horas", "ler_emails": "Radar de emails", "santo_do_dia": "Santo do dia", "palavra_do_dia": "Palavra do dia", "mercado": "Mercado (dólar, bitcoin e Ibovespa)", "cotacao_dolar": "Mercado (dólar, bitcoin e Ibovespa)", "versiculo_biblico": "Versículo", "noticias": "Notícias"}
 	name := names[action]
 	if name == "" {
 		return ""
@@ -292,8 +292,8 @@ func (s *Server) executeScheduledAction(ctx context.Context, action scheduler.Ac
 		return catholic.FetchSantoDoDia(ctx)
 	case "palavra_do_dia":
 		return web.FetchPalavraDoDia(ctx)
-	case "cotacao_dolar":
-		return web.FetchDolar(ctx)
+	case "mercado", "cotacao_dolar":
+		return web.FetchMercado(ctx)
 	case "versiculo_biblico":
 		return catholic.FetchPassage(ctx, action.Term)
 	case "ler_emails":

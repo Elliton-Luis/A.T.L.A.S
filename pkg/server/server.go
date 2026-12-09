@@ -1003,13 +1003,13 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return sectorHelp(intent.Termo)
 	case "listar_tarefas", "anotar_tarefas", "concluir_tarefa":
 		return s.taskAction(ctx, intent)
-	case "cotacao_dolar", "dolar", "cotacao":
-		text, err := web.FetchDolar(ctx)
+	case "mercado", "cotacao_dolar", "dolar", "cotacao", "bitcoin", "ibovespa":
+		text, err := web.FetchMercado(ctx)
 		if err != nil {
 			log.Printf("[Erro Cotação] %v\n", err)
-			return "⚠️ Não foi possível consultar a cotação do dólar no momento."
+			return "⚠️ Não foi possível consultar as cotações no momento."
 		}
-		return "💵 *Dólar*\n" + text
+		return "📈 *Mercado*\n" + text
 	case "palavra_do_dia", "palavra":
 		text, err := web.FetchPalavraDoDia(ctx)
 		if err != nil {
@@ -1414,9 +1414,9 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		}
 		_ = s.tg.SendMessage(ctx, chatID, text)
 
-	case "/dolar":
+	case "/dolar", "/mercado", "/bitcoin", "/ibovespa":
 		_ = s.tg.SendChatAction(ctx, chatID, "typing")
-		_ = s.tg.SendMessage(ctx, chatID, s.executeAppAction(ctx, &nlu.IntentResult{Acao: "cotacao_dolar"}))
+		_ = s.tg.SendMessage(ctx, chatID, s.executeAppAction(ctx, &nlu.IntentResult{Acao: "mercado"}))
 		return
 	case "/palavra":
 		_ = s.tg.SendChatAction(ctx, chatID, "typing")
@@ -2300,9 +2300,9 @@ func matchFastPath(text string) (string, bool) {
 		}
 	}
 
-	// Cotação do dólar
-	if synonyms.MatchCanonical(tokens, "cotacao") && len(tokens) <= 6 {
-		return "/dolar", true
+	// Mercado: dólar, bitcoin e Ibovespa
+	if (synonyms.MatchCanonical(tokens, "cotacao") || strings.Contains(clean, "bolsa de valores")) && len(tokens) <= 6 {
+		return "/mercado", true
 	}
 
 	// Palavra do dia (vocabulário)

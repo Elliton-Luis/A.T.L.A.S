@@ -57,7 +57,7 @@ func parseSimpleBriefing(text string) (*nlu.IntentResult, bool) {
 	candidates := []candidate{
 		{action: "liturgia", aliases: []string{"liturgia", "evangelho", "leituras do dia"}},
 		{action: "santo_do_dia", aliases: []string{"santo do dia", "santo de hoje", "santo"}},
-		{action: "cotacao_dolar", aliases: []string{"dolar", "cotacao", "cambio"}},
+		{action: "mercado", aliases: []string{"dolar", "cotacao", "cambio", "bitcoin", "ibovespa", "bolsa de valores", "mercado de acoes"}},
 		{action: "palavra_do_dia", aliases: []string{"palavra do dia", "palavra de hoje", "palavra diaria", "vocabulario"}},
 		{action: "agenda_completa", aliases: []string{"tudo o que eu tenho que fazer", "tudo que eu tenho que fazer", "tudo o que tenho que fazer", "tudo que tenho que fazer", "tudo o que vou fazer", "tudo que vou fazer", "tudo do meu dia"}},
 		{action: "listar_agenda", aliases: []string{"compromissos", "agenda"}},
@@ -152,7 +152,7 @@ func briefingNewsTopics(clean string) []newsTopic {
 	if !strings.Contains(clean, "noticia") && !strings.Contains(clean, "manchete") {
 		return topics
 	}
-	aliases := []string{"liturgia", "evangelho", "santo", "palavra", "vocabulario", "dolar", "cotacao", "cambio", "agenda", "compromisso", "tarefa", "checklist", "conta", "fatura", "vencimento", "lembrete", "automac"}
+	aliases := []string{"liturgia", "evangelho", "santo", "palavra", "vocabulario", "dolar", "cotacao", "cambio", "bitcoin", "ibovespa", "agenda", "compromisso", "tarefa", "checklist", "conta", "fatura", "vencimento", "lembrete", "automac"}
 	offset := 0
 	for _, segment := range newsListSplit.Split(clean, -1) {
 		start := strings.Index(clean[offset:], segment) + offset

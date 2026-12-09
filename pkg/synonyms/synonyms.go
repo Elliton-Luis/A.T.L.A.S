@@ -230,6 +230,11 @@ var canonicalMap = map[string]string{
 	"cotacao":  "cotacao",
 	"cotacoes": "cotacao",
 	"cambio":   "cotacao",
+	"bitcoin":  "cotacao",
+	"bitcoins": "cotacao",
+	"btc":      "cotacao",
+	"ibovespa": "cotacao",
+	"ibov":     "cotacao",
 
 	// Palavra do dia (vocabulário) -> "palavra_do_dia"
 	"vocabulario":  "palavra_do_dia",

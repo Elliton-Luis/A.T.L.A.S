@@ -46,6 +46,15 @@ func (e *Engine) BuildBriefing(ctx context.Context, date string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	for i := range items {
+		// Older compositions saved the dollar alone; it is now the market summary.
+		if items[i].Action == "cotacao_dolar" {
+			items[i].Action = "mercado"
+			if items[i].Title == "Dólar" {
+				items[i].Title = "Mercado"
+			}
+		}
+	}
 	sections := make([]pages.Section, len(items))
 	semaphore := make(chan struct{}, 4)
 	var wg sync.WaitGroup
