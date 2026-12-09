@@ -222,7 +222,7 @@ func (s *Server) briefingNews(ctx context.Context, topic string) (string, error)
 func (s *Server) briefingCommand(ctx context.Context, request string) string {
 	parts := strings.Fields(request)
 	if len(parts) == 0 {
-		text, err := s.engine.BuildBriefing(ctx, s.today())
+		text, err := s.engine.BriefingMessage(ctx, s.today())
 		if err != nil {
 			return "⚠️ Não foi possível consultar os dados do briefing."
 		}

@@ -10,17 +10,30 @@ import (
 	"time"
 
 	"atlas/pkg/database"
+	"atlas/pkg/pages"
 	"atlas/pkg/schedule"
 )
 
-// BuildBriefing composes configured sources, retaining their order and isolating failures.
+const briefingPageKey = "pagina"
+
+// BuildBriefing composes configured sources, retaining their order and
+// isolating failures. Every build also stores the sections as the day's page
+// snapshot, so the link sent to the user shows exactly what was composed.
 func (e *Engine) BuildBriefing(ctx context.Context, date string) (string, error) {
 	body, err := e.db.GetBriefingConfig(ctx)
 	if err != nil {
 		return "", err
 	}
 	if body == "" {
-		return e.BuildDefaultBriefing(ctx, date)
+		text, err := e.BuildDefaultBriefing(ctx, date)
+		if err == nil {
+			content := text
+			if _, rest, ok := strings.Cut(text, "\n\n"); ok {
+				content = rest
+			}
+			e.saveBriefingPage(ctx, date, []pages.Section{{Title: "Agenda, checklist, envios, metas e contas", Body: content}})
+		}
+		return text, err
 	}
 	var items []ActionRoutine
 	if err := json.Unmarshal([]byte(body), &items); err != nil {
@@ -33,7 +46,7 @@ func (e *Engine) BuildBriefing(ctx context.Context, date string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	sections := make([]string, len(items))
+	sections := make([]pages.Section, len(items))
 	semaphore := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	for i, item := range items {
@@ -43,7 +56,7 @@ func (e *Engine) BuildBriefing(ctx context.Context, date string) (string, error)
 			select {
 			case semaphore <- struct{}{}:
 			case <-ctx.Done():
-				sections[i] = "⚠️ " + item.Title + ": tempo de consulta esgotado."
+				sections[i] = pages.Section{Title: item.Title, Body: "⚠️ Tempo de consulta esgotado."}
 				return
 			}
 			defer func() { <-semaphore }()
@@ -54,11 +67,61 @@ func (e *Engine) BuildBriefing(ctx context.Context, date string) (string, error)
 				log.Printf("[Briefing] Falha em %s: %v", item.Action, err)
 				content = "⚠️ Fonte indisponível neste envio."
 			}
-			sections[i] = "*" + item.Title + "*\n" + content
+			sections[i] = pages.Section{Title: item.Title, Body: content}
 		}(i, item)
 	}
 	wg.Wait()
-	return fmt.Sprintf("☀️ *ATLAS — Briefing Pessoal*\n📅 %s\n\n%s", day.Format("02/01/2006"), strings.Join(sections, "\n\n")), nil
+	e.saveBriefingPage(ctx, date, sections)
+	parts := make([]string, len(sections))
+	for i, section := range sections {
+		parts[i] = "*" + section.Title + "*\n" + section.Body
+	}
+	return fmt.Sprintf("☀️ *ATLAS — Briefing Pessoal*\n📅 %s\n\n%s", day.Format("02/01/2006"), strings.Join(parts, "\n\n")), nil
+}
+
+func (e *Engine) saveBriefingPage(ctx context.Context, date string, sections []pages.Section) {
+	body, err := json.Marshal(sections)
+	if err != nil {
+		return
+	}
+	// Kept for a month so links to previous days keep working.
+	if err := e.db.SaveBriefingCache(ctx, date, briefingPageKey, string(body), time.Now().AddDate(0, 0, 31)); err != nil {
+		log.Printf("[Briefing] Página %s: %v", date, err)
+	}
+}
+
+// BriefingPage returns the stored sections of a day's briefing, if any.
+func (e *Engine) BriefingPage(ctx context.Context, date string) ([]pages.Section, error) {
+	body, err := e.db.GetBriefingCache(ctx, date, briefingPageKey)
+	if err != nil || body == "" {
+		return nil, err
+	}
+	var sections []pages.Section
+	err = json.Unmarshal([]byte(body), &sections)
+	return sections, err
+}
+
+// BriefingMessage is what the chat receives: the page link and the section
+// list. Without a configured link secret it falls back to the full text.
+func (e *Engine) BriefingMessage(ctx context.Context, date string) (string, error) {
+	text, err := e.BuildBriefing(ctx, date)
+	if err != nil {
+		return "", err
+	}
+	link := pages.BriefingLink(e.cfg.PublicURL, e.cfg.TelegramSecretToken, date)
+	sections, pageErr := e.BriefingPage(ctx, date)
+	if link == "" || pageErr != nil || len(sections) == 0 {
+		return text, nil
+	}
+	day, err := time.ParseInLocation("2006-01-02", date, e.cfg.Location)
+	if err != nil {
+		return text, nil
+	}
+	var titles []string
+	for _, section := range sections {
+		titles = append(titles, section.Title)
+	}
+	return fmt.Sprintf("☀️ *Briefing de %s pronto*\n%s\n\n%s", day.Format("02/01"), strings.Join(titles, " · "), link), nil
 }
 
 func (e *Engine) briefingSection(ctx context.Context, day time.Time, item ActionRoutine) (string, error) {

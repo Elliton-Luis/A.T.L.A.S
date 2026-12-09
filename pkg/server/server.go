@@ -119,6 +119,8 @@ func (s *Server) registerRoutes() {
 
 	// Calendar iCal RFC 5545 feed
 	s.mux.HandleFunc("/calendar.ics", s.handleCalendarICS)
+	// Private briefing pages, served from the stored snapshot (no git push).
+	s.mux.HandleFunc("/briefing/", s.handleBriefingPage)
 	s.mux.HandleFunc("/feed.ics", s.handleCalendarICS)
 }
 
@@ -1121,7 +1123,7 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 	case "resumir", "resumo":
 		return s.summarize(ctx, intent.Termo)
 	case "briefing":
-		result, err := s.engine.BuildBriefing(ctx, s.today())
+		result, err := s.engine.BriefingMessage(ctx, s.today())
 		if err != nil {
 			return "⚠️ Não foi possível consultar os dados do briefing."
 		}

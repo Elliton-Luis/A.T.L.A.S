@@ -354,7 +354,7 @@ func (e *Engine) executeRoutine(ctx context.Context, r database.RotinaProativa, 
 
 	switch r.Tipo {
 	case "briefing":
-		message, err = e.BuildBriefing(ctx, todayStr)
+		message, err = e.BriefingMessage(ctx, todayStr)
 
 	case "checkin":
 		events, eventErr := e.db.GetEventsForDay(ctx, todayStr)
