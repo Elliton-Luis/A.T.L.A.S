@@ -11,10 +11,10 @@ import (
 func withMarketServer(t *testing.T, handler http.HandlerFunc) {
 	t.Helper()
 	server := httptest.NewServer(handler)
-	previousAwesome, previousYahoo := AwesomeQuotesURL, YahooChartURL
-	AwesomeQuotesURL, YahooChartURL = server.URL+"/awesome/", server.URL+"/yahoo/"
+	previousAwesome, previousYahoo, previousGecko := AwesomeQuotesURL, YahooChartURL, CoinGeckoURL
+	AwesomeQuotesURL, YahooChartURL, CoinGeckoURL = server.URL+"/awesome/", server.URL+"/yahoo/", server.URL+"/gecko"
 	t.Cleanup(func() {
-		AwesomeQuotesURL, YahooChartURL = previousAwesome, previousYahoo
+		AwesomeQuotesURL, YahooChartURL, CoinGeckoURL = previousAwesome, previousYahoo, previousGecko
 		server.Close()
 	})
 }
@@ -22,13 +22,8 @@ func withMarketServer(t *testing.T, handler http.HandlerFunc) {
 func TestFetchMercadoShowsDollarBitcoinAndIbovespa(t *testing.T) {
 	withMarketServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/awesome/USD-BRL":
-			w.Write([]byte(`{"USDBRL":{"bid":"5.6925","pctChange":"-0.322188"}}`))
-		case "/awesome/BTC-BRL":
-			// AwesomeAPI limited: bitcoin must come from the fallback.
-			w.WriteHeader(http.StatusTooManyRequests)
-		case "/yahoo/BTC-BRL":
-			w.Write([]byte(`{"chart":{"result":[{"meta":{"regularMarketPrice":283701.4,"regularMarketChangePercent":3.284}}]}}`))
+		case "/awesome/USD-BRL,BTC-BRL":
+			w.Write([]byte(`{"USDBRL":{"bid":"5.6925","pctChange":"-0.322188"},"BTCBRL":{"bid":"283701.4","pctChange":"3.284"}}`))
 		case "/yahoo/^BVSP":
 			w.Write([]byte(`{"chart":{"result":[{"meta":{"regularMarketPrice":167997.22,"chartPreviousClose":167726.17}}]}}`))
 		default:
@@ -48,7 +43,7 @@ func TestFetchMercadoShowsDollarBitcoinAndIbovespa(t *testing.T) {
 
 func TestFetchMercadoKeepsAvailableQuotes(t *testing.T) {
 	withMarketServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/awesome/USD-BRL" {
+		if r.URL.Path == "/awesome/USD-BRL,BTC-BRL" {
 			w.Write([]byte(`{"USDBRL":{"bid":"5.70","pctChange":"0.1"}}`))
 			return
 		}
@@ -61,6 +56,36 @@ func TestFetchMercadoKeepsAvailableQuotes(t *testing.T) {
 	withMarketServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
 	if _, err := FetchMercado(context.Background()); err == nil {
 		t.Fatal("todas as fontes falharam e não houve erro")
+	}
+}
+
+// In production the AwesomeAPI free tier answers 429 to Vercel's shared IPs:
+// the dollar comes from Yahoo and bitcoin from CoinGecko, or from Yahoo's
+// BTC-USD converted with the dollar when CoinGecko is also unavailable.
+func TestFetchMercadoBitcoinFallbacks(t *testing.T) {
+	for _, gecko := range []bool{true, false} {
+		withMarketServer(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasPrefix(r.URL.Path, "/awesome/"):
+				w.WriteHeader(http.StatusTooManyRequests)
+			case r.URL.Path == "/gecko" && gecko:
+				w.Write([]byte(`{"bitcoin":{"brl":287101,"brl_24h_change":6.755}}`))
+			case r.URL.Path == "/yahoo/USDBRL=X":
+				w.Write([]byte(`{"chart":{"result":[{"meta":{"regularMarketPrice":5.5,"regularMarketChangePercent":-0.1}}]}}`))
+			case r.URL.Path == "/yahoo/BTC-USD":
+				w.Write([]byte(`{"chart":{"result":[{"meta":{"regularMarketPrice":50000,"regularMarketChangePercent":2}}]}}`))
+			default:
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+		})
+		text, err := FetchMercado(context.Background())
+		want := "• *Bitcoin*: R$ 275.000 (▲ 2,00%)"
+		if gecko {
+			want = "• *Bitcoin*: R$ 287.101 (▲ 6,75%)"
+		}
+		if err != nil || !strings.Contains(text, want) || !strings.Contains(text, "*Dólar*: R$ 5,50") {
+			t.Fatalf("coingecko=%v:\n%s (%v)", gecko, text, err)
+		}
 	}
 }
 

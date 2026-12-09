@@ -15,12 +15,15 @@ import (
 	"time"
 )
 
-// Market quotes: dollar and bitcoin from AwesomeAPI (free, no key) with the
-// Yahoo Finance chart endpoint as fallback; Ibovespa only exists there. Each
-// quote is fetched independently so one failing source never hides the rest.
+// Market quotes: dollar and bitcoin from AwesomeAPI (free, no key) in one
+// request, since its free tier limits requests per IP and Vercel shares IPs.
+// Fallbacks: Yahoo Finance for the dollar, CoinGecko and then Yahoo's
+// BTC-USD times the dollar for bitcoin (Yahoo has no BTC-BRL). Ibovespa only
+// exists on Yahoo. One failing source never hides the other quotes.
 var (
 	AwesomeQuotesURL = "https://economia.awesomeapi.com.br/json/last/"
 	YahooChartURL    = "https://query1.finance.yahoo.com/v8/finance/chart/"
+	CoinGeckoURL     = "https://api.coingecko.com/api/v3/simple/price"
 )
 
 type marketQuote struct {
@@ -46,14 +49,18 @@ func getJSON(ctx context.Context, target string, into any) error {
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into)
 }
 
-func awesomeQuote(ctx context.Context, pair string) (marketQuote, error) {
-	var body map[string]struct {
-		Bid       string `json:"bid"`
-		PctChange string `json:"pctChange"`
-	}
-	if err := getJSON(ctx, AwesomeQuotesURL+pair, &body); err != nil {
-		return marketQuote{}, err
-	}
+type awesomeBody map[string]struct {
+	Bid       string `json:"bid"`
+	PctChange string `json:"pctChange"`
+}
+
+func awesomeQuotes(ctx context.Context, pairs string) (awesomeBody, error) {
+	var body awesomeBody
+	err := getJSON(ctx, AwesomeQuotesURL+pairs, &body)
+	return body, err
+}
+
+func awesomeQuote(body awesomeBody, pair string) (marketQuote, error) {
 	item, ok := body[strings.ReplaceAll(pair, "-", "")]
 	if !ok {
 		return marketQuote{}, errors.New("par ausente")
@@ -94,6 +101,22 @@ func yahooQuote(ctx context.Context, symbol string) (marketQuote, error) {
 	return quote, nil
 }
 
+func coinGeckoBitcoin(ctx context.Context) (marketQuote, error) {
+	var body struct {
+		Bitcoin struct {
+			BRL    float64 `json:"brl"`
+			Change float64 `json:"brl_24h_change"`
+		} `json:"bitcoin"`
+	}
+	if err := getJSON(ctx, CoinGeckoURL+"?ids=bitcoin&vs_currencies=brl&include_24hr_change=true", &body); err != nil {
+		return marketQuote{}, err
+	}
+	if body.Bitcoin.BRL <= 0 {
+		return marketQuote{}, errors.New("cotação ausente")
+	}
+	return marketQuote{price: body.Bitcoin.BRL, change: body.Bitcoin.Change}, nil
+}
+
 // formatBR writes 283701.5 as "283.701,50" (decimals digits after the comma).
 func formatBR(value float64, decimals int) string {
 	text := strconv.FormatFloat(math.Abs(value), 'f', decimals, 64)
@@ -130,17 +153,40 @@ func FetchMercado(ctx context.Context) (string, error) {
 		decimals    int
 		fetch       func() (marketQuote, error)
 	}
-	withFallback := func(pair, symbol string) func() (marketQuote, error) {
-		return func() (marketQuote, error) {
-			if quote, err := awesomeQuote(ctx, pair); err == nil {
-				return quote, nil
-			}
-			return yahooQuote(ctx, symbol)
+	awesome := sync.OnceValues(func() (awesomeBody, error) { return awesomeQuotes(ctx, "USD-BRL,BTC-BRL") })
+	fromAwesome := func(pair string) (marketQuote, error) {
+		body, err := awesome()
+		if err != nil {
+			return marketQuote{}, err
 		}
+		return awesomeQuote(body, pair)
+	}
+	dollar := sync.OnceValues(func() (marketQuote, error) {
+		if quote, err := fromAwesome("USD-BRL"); err == nil {
+			return quote, nil
+		}
+		return yahooQuote(ctx, "USDBRL=X")
+	})
+	bitcoin := func() (marketQuote, error) {
+		if quote, err := fromAwesome("BTC-BRL"); err == nil {
+			return quote, nil
+		}
+		if quote, err := coinGeckoBitcoin(ctx); err == nil {
+			return quote, nil
+		}
+		usd, err := yahooQuote(ctx, "BTC-USD")
+		if err != nil {
+			return marketQuote{}, err
+		}
+		rate, err := dollar()
+		if err != nil {
+			return marketQuote{}, err
+		}
+		return marketQuote{price: usd.price * rate.price, change: usd.change}, nil
 	}
 	lines := []line{
-		{"Dólar", "R$ ", 2, withFallback("USD-BRL", "USDBRL=X")},
-		{"Bitcoin", "R$ ", 0, withFallback("BTC-BRL", "BTC-BRL")},
+		{"Dólar", "R$ ", 2, dollar},
+		{"Bitcoin", "R$ ", 0, bitcoin},
 		{"Ibovespa", "", 0, func() (marketQuote, error) { return yahooQuote(ctx, "^BVSP") }},
 	}
 	out := make([]string, len(lines))
