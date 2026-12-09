@@ -16,6 +16,10 @@ func matchFastPath(text string) (string, bool) {
 	if cmd, ok := spokenCommand(text); ok {
 		return cmd, true
 	}
+	// "converte pra epub", "gera o ebook", "manda pro kindle" (not "o que é epub?").
+	if wantsEPUB(text) && !strings.Contains(text, "?") && len(strings.Fields(text)) <= 8 {
+		return "/epub", true
+	}
 	norm := strings.ToLower(strings.TrimSpace(text))
 	clean := strings.Trim(synonyms.RemoveAccents(norm), ".,!?\"'#;:")
 	// Mutations and recurrence must retain their parameters for automation/NLU.

@@ -24,6 +24,7 @@ func (s *Server) toolset() *tools.Registry {
 			s.knowledgeTools(),
 			s.mailTools(),
 			s.systemTools(),
+			s.ebookTools(),
 		}
 		for _, group := range groups {
 			for _, tool := range group {

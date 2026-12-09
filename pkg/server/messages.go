@@ -109,6 +109,10 @@ func (s *Server) readInput(ctx context.Context, msg *telegram.Message) (input, t
 			return s.transcribeInput(ctx, msg, func() (string, error) { return s.tg.DownloadFileToTemp(ctx, msg.Document.FileID, "atlas_doc_audio_*") },
 				"⚠️ Erro ao receber arquivo.", "⚠️ Erro na transcrição do áudio.")
 		}
+		doc := database.LastDocument{FileID: msg.Document.FileID, Name: msg.Document.FileName, Size: msg.Document.FileSize}
+		if s.handleEbookDocument(ctx, chatID, doc, strings.TrimSpace(msg.Caption)) {
+			return "", "", false
+		}
 		if documents.IsSupportedDocument(msg.Document.FileName) {
 			s.analyzeDocument(ctx, msg)
 			return "", "", false
@@ -174,7 +178,11 @@ func (s *Server) analyzeDocument(ctx context.Context, msg *telegram.Message) {
 		return
 	}
 	s.recordTokens(ctx, res)
-	s.reply(ctx, chatID, nlu.SanitizeHumanResponse(res.Text))
+	summary := nlu.SanitizeHumanResponse(res.Text)
+	if ebookSource(name) {
+		summary += "\n\n_📚 Para converter em EPUB, envie /epub._"
+	}
+	s.reply(ctx, chatID, summary)
 }
 
 // recordTokens stores the AI usage of a deep or research analysis.

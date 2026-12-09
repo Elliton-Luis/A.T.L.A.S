@@ -266,6 +266,10 @@ func (db *DB) migrate(ctx context.Context, isRemote bool) error {
 		return err
 	}
 
+	if _, err := db.ExecContext(ctx, lastDocumentTable); err != nil {
+		return err
+	}
+
 	// Safe column additions for existing tables
 	for _, statement := range goalCheckinColumns {
 		_, _ = db.ExecContext(ctx, statement)

@@ -34,6 +34,7 @@ func sectorHelp(sector string) string {
 /tarefa <texto; outro texto> — anotar tarefas
 /feito <nome ou ID> — marcar conclusão
 /tarefas ontem — histórico
+/epub — converte o último PDF ou JSON enviado em EPUB (ou envie o arquivo com a legenda epub)
 /metas — metas diárias e com prazo
 /meta ler a liturgia todo dia — meta diária: pergunto a cada 3h até você confirmar
 /cumpri <meta> — marcar meta como cumprida

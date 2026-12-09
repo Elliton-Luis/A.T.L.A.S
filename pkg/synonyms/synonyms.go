@@ -107,6 +107,15 @@ var canonicalMap = map[string]string{
 	"objetivos": "meta",
 	"alvo":      "meta",
 	"alvos":     "meta",
+
+	// Livros digitais -> "epub"
+	"epub":   "epub",
+	"e-pub":  "epub",
+	"ebook":  "epub",
+	"ebooks": "epub",
+	"e-book": "epub",
+	"kindle": "epub",
+	"kobo":   "epub",
 	"habito":    "meta",
 	"habitos":   "meta",
 

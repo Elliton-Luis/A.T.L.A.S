@@ -1,8 +1,9 @@
 module atlas
 
-go 1.24
+go 1.24.1
 
 require (
+	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa
 	github.com/tursodatabase/libsql-client-go v0.0.0-20260528064733-9d5d30a29a60
 	modernc.org/sqlite v1.35.0
 )
