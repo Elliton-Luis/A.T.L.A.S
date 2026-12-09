@@ -90,3 +90,17 @@ func TestSpokenReminderCreatesOneOffReminder(t *testing.T) {
 		}
 	}
 }
+
+func TestDescribeReminderCommandForReview(t *testing.T) {
+	got := describeReminderCommand("/lembrete criar proximo 03:00/15:00 tomar remédio")
+	for _, want := range []string{"próxima ocorrência", "03:00 ou 15:00", `"tomar remédio"`} {
+		if !strings.Contains(got, want) {
+			t.Fatal(got)
+		}
+	}
+	// Without a provider the local parse runs unchanged.
+	s := automationServer(t)
+	if !s.confirmLocalCommand(context.Background(), "crie um lembrete às 15h de x", "/lembrete criar proximo 15:00 x") {
+		t.Fatal("sem IA configurada o comando local deve executar")
+	}
+}

@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"regexp"
 	"strconv"
 	"strings"
@@ -225,4 +227,39 @@ func resolveReminderSlot(day, clocks string, now time.Time) (string, string, boo
 		return at.Format("2006-01-02"), at.Format("15:04"), true
 	}
 	return "", "", false
+}
+
+// describeReminderCommand renders a parsed reminder for the AI reviewer.
+func describeReminderCommand(command string) string {
+	parts := strings.Fields(strings.TrimPrefix(command, "/lembrete criar "))
+	if len(parts) < 3 {
+		return "criar lembrete: " + strings.TrimPrefix(command, "/lembrete criar ")
+	}
+	day := map[string]string{"proximo": "na próxima ocorrência desse horário (hoje, ou amanhã se já passou)", "hoje": "hoje", "amanha": "amanhã", "amanhã": "amanhã"}[parts[0]]
+	if day == "" {
+		// Relative form ("daqui a 10 minutos de ...") keeps the user's words.
+		return "criar lembrete único: " + strings.Join(parts, " ")
+	}
+	clock := strings.ReplaceAll(parts[1], "/", " ou ")
+	return fmt.Sprintf("criar lembrete único %s às %s com a mensagem %q", day, clock, strings.Join(parts[2:], " "))
+}
+
+// confirmLocalCommand lets the AI review, with the conversation context, a
+// reminder parsed locally from natural language before it runs. A rejection
+// sends the request to full intent parsing; when the AI is unavailable the
+// local parse still runs, so a provider outage never blocks a clear request.
+func (s *Server) confirmLocalCommand(ctx context.Context, text, command string) bool {
+	if !strings.HasPrefix(command, "/lembrete criar ") || s.nluClient == nil || !s.nluClient.HasProvider() {
+		return true
+	}
+	history, _ := s.db.GetRecentHistory(ctx, s.cfg.HistoryLimit)
+	approved, reason, err := s.nluClient.ConfirmCommand(ctx, text, describeReminderCommand(command), history)
+	if err != nil {
+		log.Printf("[Validação IA] indisponível, executando interpretação local: %v", err)
+		return true
+	}
+	if !approved {
+		log.Printf("[Validação IA] reprovou %q: %s", command, reason)
+	}
+	return approved
 }

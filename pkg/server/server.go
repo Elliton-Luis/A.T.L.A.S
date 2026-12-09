@@ -454,7 +454,7 @@ func (s *Server) processIncomingMessage(ctx context.Context, msg *telegram.Messa
 	}
 
 	// 2.2 Fast-Path Router Determinístico (Zero Tokens & Resposta Instantânea <1ms)
-	if fastCmd, ok := matchFastPath(inputText); ok {
+	if fastCmd, ok := matchFastPath(inputText); ok && s.confirmLocalCommand(ctx, inputText, fastCmd) {
 		if strings.HasPrefix(fastCmd, "/feito ") {
 			if reply, handled := s.spokenTaskCompletion(ctx, strings.TrimPrefix(fastCmd, "/feito ")); handled {
 				_ = s.db.RecordHistory(ctx, "user", inputText)
