@@ -19,7 +19,7 @@ var briefingTitles = map[string]string{
 	"agenda_completa": "Agenda, checklist, envios, metas e contas", "listar_agenda": "Compromissos do dia",
 	"liturgia": "Liturgia do dia", "santo_do_dia": "Santo do dia", "liturgia_das_horas": "Liturgia das Horas",
 	"versiculo_biblico": "Versículo", "pensamento": "Meu pensamento", "ideia": "Pensamento registrado",
-	"noticias_resumo": "Notícias", "palavra_do_dia": "Palavra do dia", "resumir_emails": "Resumo dos e-mails", "listar_contas": "Contas",
+	"noticias_resumo": "Notícias", "palavra_do_dia": "Palavra do dia", "cotacao_dolar": "Dólar", "resumir_emails": "Resumo dos e-mails", "listar_contas": "Contas",
 	"listar_lembretes": "Lembretes", "listar_automacoes": "Automações", "listar_tarefas": "Checklist diário",
 }
 
@@ -107,6 +107,8 @@ func (s *Server) configureBriefing(ctx context.Context, intent *nlu.IntentResult
 		}
 		if step.Titulo != "" {
 			title = step.Titulo
+		} else if step.Acao == "noticias_resumo" && isTopHeadlines(term) {
+			title = "Principais notícias"
 		} else if term != "" && step.Acao != "pensamento" {
 			title += " — " + term
 		}
@@ -204,7 +206,19 @@ func (s *Server) briefingIntentContext(ctx context.Context) ([]nlu.ActionStep, e
 }
 
 func (s *Server) briefingNews(ctx context.Context, topic string) (string, error) {
-	news, err := web.SearchGoogleNews(ctx, topic+" when:1d", 5)
+	var news []web.NewsResult
+	var err error
+	if isTopHeadlines(topic) {
+		news, err = web.TopNews(ctx, 6)
+		topic = "principais notícias do Brasil e do mundo"
+	} else {
+		query := topic
+		// A bare "mercado financeiro" search returns institutional pieces.
+		if synonyms.RemoveAccents(strings.ToLower(topic)) == "mercado financeiro" {
+			query = "Ibovespa mercado financeiro economia"
+		}
+		news, err = web.SearchNews(ctx, query, 5)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -213,10 +227,29 @@ func (s *Server) briefingNews(ctx context.Context, topic string) (string, error)
 	}
 	var out strings.Builder
 	for _, item := range news {
-		fmt.Fprintf(&out, "• %s\n%s\n%s\n\n", item.Title, item.Date, item.Link)
+		fmt.Fprintf(&out, "• %s\n%s · %s\n%s\n\n", item.Title, item.Source, s.newsDate(item.Date), item.Link)
 	}
 	summary := s.summarize(ctx, "Tema: "+topic+". Sintetize somente as manchetes a seguir, sem inferir detalhes dos artigos:\n"+out.String())
 	return "*Síntese das manchetes*\n" + summary + "\n\n" + out.String(), nil
+}
+
+// newsDate shows RSS dates (RFC 1123, GMT) in local time: "08/12 às 19:10".
+func (s *Server) newsDate(value string) string {
+	for _, layout := range []string{time.RFC1123, time.RFC1123Z} {
+		if at, err := time.Parse(layout, value); err == nil {
+			return at.In(s.cfg.Location).Format("02/01 às 15:04")
+		}
+	}
+	return value
+}
+
+// isTopHeadlines recognizes the general front page instead of a topic search.
+func isTopHeadlines(topic string) bool {
+	switch synonyms.RemoveAccents(strings.ToLower(strings.TrimSpace(topic))) {
+	case "principais", "principais noticias", "noticias principais", "destaques", "manchetes", "principais manchetes", "gerais", "noticias gerais", "geral":
+		return true
+	}
+	return false
 }
 
 func (s *Server) briefingCommand(ctx context.Context, request string) string {

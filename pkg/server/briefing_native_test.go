@@ -96,7 +96,7 @@ func TestSpokenScheduleHoursAndClarificationPreserveComposition(t *testing.T) {
 }
 
 func TestSimpleBriefingDoesNotDropParameterizedSourcesOrExceptions(t *testing.T) {
-	for _, text := range []string{"Configure meu briefing com liturgia e notícias sobre tecnologia às sete", "Configure meu briefing com liturgia e um pensamento: estudar com calma", "Não configure meu briefing com liturgia", "Crie briefing com santo do dia toda semana às sete", "Adicione emails do João no briefing"} {
+	for _, text := range []string{"Configure meu briefing com liturgia e um pensamento: estudar com calma", "Não configure meu briefing com liturgia", "Crie briefing com santo do dia toda semana às sete", "Adicione emails do João no briefing"} {
 		if intent, handled := parseSimpleBriefing(text); handled {
 			t.Errorf("pedido complexo parcialmente interpretado: %s => %+v", text, intent)
 		}

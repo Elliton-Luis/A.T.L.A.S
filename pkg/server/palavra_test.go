@@ -36,3 +36,34 @@ func TestPalavraDoDiaRouting(t *testing.T) {
 		t.Fatal("item de briefing sem título")
 	}
 }
+
+func TestBriefingRequestWithNewsTopicsAndDollar(t *testing.T) {
+	steps := func(text string) string {
+		intent, ok := parseSimpleBriefing(text)
+		if !ok {
+			t.Fatalf("não interpretado: %s", text)
+		}
+		var parts []string
+		for _, step := range intent.Acoes {
+			parts = append(parts, strings.TrimSuffix(step.Acao+":"+step.Termo, ":"))
+		}
+		return strings.Join(parts, ",")
+	}
+	cases := map[string]string{
+		"mas o briefing só tem a liturgia do dia eu queria que tivesse tudo que falamos, as principais noticias sobre, valor do dolar, noticias financeiras, vaticano, palavra do dia, santo do dia, liturgia diária": "liturgia,noticias_resumo:principais,cotacao_dolar,noticias_resumo:mercado financeiro,noticias_resumo:vaticano,palavra_do_dia,santo_do_dia",
+		"Configure meu briefing com liturgia e notícias sobre tecnologia às sete":                                "liturgia,noticias_resumo:tecnologia",
+		"Configure meu briefing com as principais notícias sobre economia, notícias do Vaticano e o dólar às 7h": "noticias_resumo:economia,noticias_resumo:vaticano,cotacao_dolar",
+		"quero meu briefing com notícias de hoje e santo do dia":                                                 "noticias_resumo:principais,santo_do_dia",
+	}
+	for text, want := range cases {
+		if got := steps(text); got != want {
+			t.Errorf("%s\n => %s\n esperado %s", text, got, want)
+		}
+	}
+	if intent, _ := parseSimpleBriefing("Configure meu briefing com as principais notícias sobre economia, notícias do Vaticano e o dólar às 7h"); intent.Horario != "07:00" {
+		t.Fatal(intent.Horario)
+	}
+	if !isTopHeadlines("principais") || isTopHeadlines("vaticano") {
+		t.Fatal("manchetes principais")
+	}
+}

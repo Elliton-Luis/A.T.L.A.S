@@ -82,6 +82,7 @@ Também pode dizer: "Veja meus emails de ontem e faça um resumo."
 /ideia <ID> — abrir uma ideia
 /noticias <tema> — manchetes com fontes
 /palavra — palavra do dia (significado e origem)
+/dolar — cotação do dólar
 /resumo <texto> — síntese
 /swarm <tema> — conselho de especialistas
 Envie documentos ou áudios para análise.

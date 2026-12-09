@@ -224,6 +224,13 @@ var canonicalMap = map[string]string{
 	"santos":     "santo",
 	"santododia": "santo",
 
+	// Câmbio -> "cotacao"
+	"dolar":    "cotacao",
+	"dolares":  "cotacao",
+	"cotacao":  "cotacao",
+	"cotacoes": "cotacao",
+	"cambio":   "cotacao",
+
 	// Palavra do dia (vocabulário) -> "palavra_do_dia"
 	"vocabulario":  "palavra_do_dia",
 	"palavradodia": "palavra_do_dia",

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"html"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -54,13 +55,22 @@ func BriefingLink(public, secret, date string) string {
 
 var (
 	urlPattern    = regexp.MustCompile(`https?://[^\s<>"]+`)
+	urlOnly       = regexp.MustCompile(`^https?://\S+$`)
 	boldPattern   = regexp.MustCompile(`\*([^*\n]+)\*`)
 	italicPattern = regexp.MustCompile(`(^|[\s(])_([^_\n]+)_`)
 	bulletPattern = regexp.MustCompile(`^(?:[•\-–]|\d+\.)\s+`)
+	headerOnly    = regexp.MustCompile(`^\*[^*]+\*$`)
 )
 
-// inline converts Telegram Markdown (*bold*, _italic_) and bare URLs.
+// inline converts Telegram Markdown (*bold*, _italic_) and URLs. A line that
+// is only a URL becomes a short "Abrir em <site>" link.
 func inline(line string) string {
+	if urlOnly.MatchString(line) {
+		if u, err := url.Parse(line); err == nil && u.Host != "" {
+			host := strings.TrimPrefix(u.Host, "www.")
+			return fmt.Sprintf(`<a class="go" href="%s" rel="noopener noreferrer" target="_blank">Abrir em %s ↗</a>`, html.EscapeString(line), html.EscapeString(host))
+		}
+	}
 	var out strings.Builder
 	last := 0
 	for _, m := range urlPattern.FindAllStringIndex(line, -1) {
@@ -141,17 +151,58 @@ func bodyHTML(body string) string {
 var weekdays = []string{"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"}
 var months = []string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
 
-// RenderBriefing builds a self-contained page with one card per section.
-func RenderBriefing(day time.Time, sections []Section) []byte {
-	var nav, cards strings.Builder
+// preview is a one-line hint shown on a closed accordion.
+func preview(body string) string {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		line = strings.TrimSpace(bulletPattern.ReplaceAllString(strings.TrimSpace(line), ""))
+		// A bold-only line is a heading ("*Síntese das manchetes*"): prefer the text under it.
+		if headerOnly.MatchString(line) && i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
+			continue
+		}
+		line = strings.NewReplacer("*", "", "_", "").Replace(line)
+		if line == "" || urlOnly.MatchString(line) {
+			continue
+		}
+		if runes := []rune(line); len(runes) > 110 {
+			line = string(runes[:107]) + "…"
+		}
+		return line
+	}
+	return ""
+}
+
+// RenderOptions control the page state; links keep the signed query.
+type RenderOptions struct {
+	OpenAll bool
+	// Signature is repeated in the "abrir/fechar tudo" links (no scripts).
+	Signature string
+}
+
+// RenderBriefing builds a self-contained page with one accordion per section.
+// Sections start closed so the reader picks what to open; no JavaScript.
+func RenderBriefing(day time.Time, sections []Section, options RenderOptions) []byte {
+	var items strings.Builder
+	open := ""
+	if options.OpenAll {
+		open = " open"
+	}
 	for i, section := range sections {
-		id := fmt.Sprintf("s%d", i+1)
 		title := html.EscapeString(strings.Trim(section.Title, "* "))
-		fmt.Fprintf(&nav, `<a href="#%s">%s</a>`, id, title)
-		fmt.Fprintf(&cards, `<section id="%s"><h2>%s</h2>%s</section>`, id, title, bodyHTML(section.Body))
+		hint := html.EscapeString(preview(section.Body))
+		fmt.Fprintf(&items, `<details id="s%d"%s><summary><span class="t">%s</span><span class="h">%s</span></summary><div class="b">%s</div></details>`, i+1, open, title, hint, bodyHTML(section.Body))
+	}
+	query := "?k=" + html.EscapeString(options.Signature)
+	toggle := fmt.Sprintf(`<a href="%s&amp;abrir=1">Abrir tudo</a>`, query)
+	if options.OpenAll {
+		toggle = fmt.Sprintf(`<a href="%s">Fechar tudo</a>`, query)
 	}
 	when := fmt.Sprintf("%s, %d de %s de %d", weekdays[day.Weekday()], day.Day(), months[day.Month()-1], day.Year())
-	return []byte(fmt.Sprintf(pageTemplate, html.EscapeString(day.Format("02/01/2006")), html.EscapeString(when), nav.String(), cards.String()))
+	count := fmt.Sprintf("%d seções", len(sections))
+	if len(sections) == 1 {
+		count = "1 seção"
+	}
+	return []byte(fmt.Sprintf(pageTemplate, html.EscapeString(day.Format("02/01/2006")), html.EscapeString(when), count, toggle, items.String()))
 }
 
 const pageTemplate = `<!DOCTYPE html>
@@ -163,28 +214,41 @@ const pageTemplate = `<!DOCTYPE html>
 <meta name="referrer" content="no-referrer">
 <title>Briefing %s · ATLAS</title>
 <style>
-:root{--bg:#f6f5f1;--card:#fff;--ink:#1d1d1b;--muted:#6b6a65;--line:#e4e2db;--accent:#2f5d50}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--ink:#ecebe6;--muted:#a3a19a;--line:#2e2e2b;--accent:#8fc1ae}}
+:root{--bg:#f4f3ef;--card:#fff;--ink:#1c1c1a;--muted:#6f6d66;--line:#e2e0d8;--accent:#2f5d50;--soft:#eef3f0}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--card:#1c1c1a;--ink:#ecebe6;--muted:#9d9b94;--line:#2c2c29;--accent:#8fc1ae;--soft:#1f2a26}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Georgia,"Iowan Old Style","Times New Roman",serif}
-header,main{max-width:720px;margin:0 auto;padding:0 20px}
-header{padding-top:40px;padding-bottom:8px}
-.kicker{font:600 12px/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
-h1{font-size:32px;line-height:1.2;margin:10px 0 4px;font-weight:600}
-nav{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 8px}
-nav a{font:500 13px/1 system-ui,sans-serif;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 12px}
-nav a:hover{border-color:var(--accent)}
-section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin:16px 0;scroll-margin-top:16px}
-h2{font:600 13px/1.3 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 12px}
-p{margin:0 0 12px}ul{margin:0 0 12px;padding-left:20px}li{margin:0 0 10px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:720px;margin:0 auto;padding:32px 16px 48px}
+.kicker{font-weight:600;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+h1{font:600 28px/1.25 Georgia,"Times New Roman",serif;margin:8px 0 6px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--muted);font-size:14px;margin:0 0 18px}
+.bar a{color:var(--accent);text-decoration:none;font-weight:600;white-space:nowrap}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:10px 0;overflow:hidden;scroll-margin-top:12px}
+details[open]{border-color:var(--accent)}
+summary{list-style:none;cursor:pointer;padding:16px 48px 16px 18px;position:relative;display:block}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";position:absolute;right:20px;top:50%%;width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-70%%) rotate(45deg);transition:transform .2s}
+details[open] summary::after{transform:translateY(-30%%) rotate(-135deg)}
+summary:hover{background:var(--soft)}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.t{display:block;font-weight:600;font-size:16px}
+.h{display:block;color:var(--muted);font-size:14px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details[open] .h{display:none}
+.b{padding:2px 18px 16px;border-top:1px solid var(--line)}
+.b p{margin:12px 0}.b ul{margin:12px 0;padding-left:20px}.b li{margin:0 0 12px}
 a{color:var(--accent);overflow-wrap:anywhere}
+a.go{font-size:14px;font-weight:600;text-decoration:none}
 strong{font-weight:600}
-footer{max-width:720px;margin:0 auto;padding:12px 20px 48px;color:var(--muted);font:13px/1.5 system-ui,sans-serif}
+footer{color:var(--muted);font-size:13px;margin-top:24px}
 </style>
 </head>
 <body>
-<header><div class="kicker">ATLAS · Briefing pessoal</div><h1>%s</h1></header>
-<main><nav aria-label="Seções">%s</nav>%s</main>
+<div class="wrap">
+<div class="kicker">ATLAS · Briefing pessoal</div>
+<h1>%s</h1>
+<div class="bar"><span>%s · toque para abrir</span>%s</div>
+%s
 <footer>Página privada gerada pelo ATLAS. Não encaminhe este link.</footer>
+</div>
 </body>
 </html>`

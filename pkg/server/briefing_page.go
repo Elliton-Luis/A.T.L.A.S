@@ -42,5 +42,5 @@ func (s *Server) handleBriefingPage(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "private, no-store")
-	_, _ = w.Write(pages.RenderBriefing(day, sections))
+	_, _ = w.Write(pages.RenderBriefing(day, sections, pages.RenderOptions{OpenAll: r.URL.Query().Get("abrir") == "1", Signature: r.URL.Query().Get("k")}))
 }

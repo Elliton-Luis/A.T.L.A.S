@@ -36,7 +36,7 @@ Responda EXCLUSIVAMENTE com um objeto JSON puro. Ações usam {"tipo":"acao","ac
 - Briefing: briefing (imediato), configurar_briefing, adicionar_briefing, remover_briefing, alterar_briefing, ver_briefing.
 - Checklist: anotar_tarefas, concluir_tarefa, listar_tarefas. Plano do dia: planejar_dia.
 - Finanças: cadastrar_conta, listar_contas, pagar_conta, apagar_conta, registrar_gastos, total_gastos, definir_salario, simular_compra.
-- Consultas: ler_emails, resumir_emails, resumir, resumir_link, liturgia, liturgia_das_horas, santo_do_dia, palavra_do_dia (vocabulário: palavra com significado e origem), versiculo_biblico, noticias, ver_perfil.
+- Consultas: ler_emails, resumir_emails, resumir, resumir_link, liturgia, liturgia_das_horas, santo_do_dia, palavra_do_dia (vocabulário: palavra com significado e origem), cotacao_dolar (dólar em reais), versiculo_biblico, noticias, ver_perfil.
 - Sistema: exportar_pdf, executar_codigo, executar_terminal, rastrear_site, deliberar, abrir_painel, ver_tokens, listar_ideias, ver_ideia, fazer_backup, ajuda_setor, ver_capacidades, orientar_reset_banco, saudacao.
 - conversa / pesquisa: diálogo; {"tipo":"conversa" ou "pesquisa","complexidade":"simples" ou "pesada" ou "pesquisa","resposta":"apenas se simples"}. Use "pesquisa" para estudo aprofundado, artigos ou dossiê.
 Campos comuns: id, termo, titulo, horario "HH:MM", data "YYYY-MM-DD", frequencia, dias_semana [0=Dom..6=Sáb], mensagem, url, valor, categoria.
@@ -64,6 +64,7 @@ var moduleCommands = map[string][]string{
 	"email":          {"lembrete", "consultas"},
 	"resumir":        {"consultas"},
 	"palavra_do_dia": {"consultas"},
+	"cotacao":        {"consultas"},
 	"agenda":         {"agenda"},
 	"agendar":        {"agenda"},
 	"calendario":     {"agenda"},
@@ -116,21 +117,21 @@ listar_lembretes mostra só mensagens fixas; listar_automacoes só ações progr
 alterar_rotina, toggle_rotina, apagar_rotina: informe categoria "lembrete" ou "automacao" e ID real; nunca misture com compromissos/tarefas. Mudar texto: alterar_rotina com mensagem (sem horario); mudar hora: horario sem mensagem.
 limpar_lembretes exclui só mensagens fixas; limpar_automacoes só automações; limpar_tudo agenda e lembretes (com confirmação). "Rotina" genérica sem alvo pede esclarecimento.
 AUTOMAÇÃO (executa ferramenta e envia o resultado; nunca evento ou lembrete textual), ex. "me mande a liturgia todo dia às 7h":
-{"tipo":"acao_programada","acao":"liturgia|liturgia_das_horas|briefing|ler_emails|santo_do_dia|palavra_do_dia|versiculo_biblico|noticias","horario":"HH:MM","frequencia":"diario|semanal","dias_semana":[1,2,3,4,5],"termo":"parâmetros, filtros de email ou hora canônica"}
+{"tipo":"acao_programada","acao":"liturgia|liturgia_das_horas|briefing|ler_emails|santo_do_dia|palavra_do_dia|cotacao_dolar|versiculo_biblico|noticias","horario":"HH:MM","frequencia":"diario|semanal","dias_semana":[1,2,3,4,5],"termo":"parâmetros, filtros de email ou hora canônica"}
 Todos os dias: omita dias_semana; exceções: enumere só os dias desejados.
 Pausar/cancelar um envio pelo nome: acao pausar_envio, termo com nome ou mensagem, categoria lembrete, automacao ou envio (se desconhecido). Só exclua se pedido explicitamente. "Mude para 8h" ou "cancele esse envio" refere-se à rotina do histórico; se ambíguo, pergunte.
 `},
 	{"briefing", []string{"briefing", "resumo matinal", "resumo do dia"}, `BRIEFING PESSOAL CONFIGURÁVEL (persistido na ordem desejada). Briefing imediato: acao briefing (usa agenda, rotinas, metas e contas reais).
 "Quero meu briefing com liturgia, santo, versículo sobre confiança, meu pensamento e agenda, às 7h":
 {"tipo":"acao","acao":"configurar_briefing","horario":"07:00","acoes":[{"acao":"liturgia"},{"acao":"santo_do_dia"},{"acao":"versiculo_biblico","termo":"Provérbios 3:5-6","titulo":"Versículo sobre confiança"},{"acao":"pensamento","termo":"texto literal"},{"acao":"listar_agenda"}]}
-Itens: agenda_completa, listar_agenda, liturgia, santo_do_dia, palavra_do_dia, liturgia_das_horas (termo=hora), versiculo_biblico (termo=referência real), pensamento (termo=texto literal), ideia (termo=ID ou vazio=última), noticias_resumo (termo=tema), resumir_emails (termo=filtros), listar_contas, listar_lembretes, listar_tarefas.
+Itens: agenda_completa, listar_agenda, liturgia, santo_do_dia, palavra_do_dia, cotacao_dolar, liturgia_das_horas (termo=hora), versiculo_biblico (termo=referência real), pensamento (termo=texto literal), ideia (termo=ID ou vazio=última), noticias_resumo (termo=tema; "principais" = manchetes gerais do dia), resumir_emails (termo=filtros), listar_contas, listar_lembretes, listar_tarefas.
 Versículo sobre tema: escolha referência bíblica real e preserve o tema em titulo; nunca escreva a citação. Nunca invente pensamentos; sem texto, use ideia.
 "Adicione X ao briefing": adicionar_briefing com SOMENTE os novos itens. "Remova X": remover_briefing, termo=nome, tema ou número. "Mude o tema de notícias para economia": alterar_briefing, id=número do item, acoes=[novo item]. Reordenar: configurar_briefing com todos os itens na nova ordem. "O que tem no briefing?": ver_briefing.
 configurar_briefing só para composição completa. Só mudar horário: alterar_rotina. Horario opcional; não invente horários ou temas.
 `},
-	{"consultas", []string{"email", "caixa de entrada", "inbox", "resum", "noticia", "liturgia", "santo", "versicul", "biblia", "evangelho", "laudes", "vesperas", "completas", "link", "http", "site", "perfil", "palavra do dia", "palavra de hoje", "vocabulario"}, `CONSULTAS: email aceita filtros por remetente, assunto, hoje/ontem e desde YYYY-MM-DD; preserve-os em termo. "Veja meus emails e faça um resumo": resumir_emails. Resumo de texto ou da resposta anterior: resumir, termo=texto ou "isso". Link: resumir_link com url. versiculo_biblico termo=referência (ex: "Joao 3:16"); liturgia_das_horas para Laudes, Vésperas, Completas ou Ofício das Leituras.
+	{"consultas", []string{"email", "caixa de entrada", "inbox", "resum", "noticia", "liturgia", "santo", "versicul", "biblia", "evangelho", "laudes", "vesperas", "completas", "link", "http", "site", "perfil", "palavra do dia", "palavra de hoje", "vocabulario", "dolar", "cotacao", "cambio"}, `CONSULTAS: email aceita filtros por remetente, assunto, hoje/ontem e desde YYYY-MM-DD; preserve-os em termo. "Veja meus emails e faça um resumo": resumir_emails. Resumo de texto ou da resposta anterior: resumir, termo=texto ou "isso". Link: resumir_link com url. versiculo_biblico termo=referência (ex: "Joao 3:16"); liturgia_das_horas para Laudes, Vésperas, Completas ou Ofício das Leituras.
 SEQUÊNCIA de consultas: {"tipo":"sequencia","acoes":[{"acao":"ler_emails","termo":"hoje"},{"acao":"listar_agenda"},{"acao":"resumir"}]}
-Na ordem pedida, no máximo 8 etapas, resumir por último (consome os resultados anteriores). Disponíveis: ler_emails, listar_agenda, listar_lembretes, listar_contas, ver_perfil, briefing, liturgia, liturgia_das_horas, santo_do_dia, palavra_do_dia, versiculo_biblico, noticias. Sem alterações, exclusões ou código.
+Na ordem pedida, no máximo 8 etapas, resumir por último (consome os resultados anteriores). Disponíveis: ler_emails, listar_agenda, listar_lembretes, listar_contas, ver_perfil, briefing, liturgia, liturgia_das_horas, santo_do_dia, palavra_do_dia, cotacao_dolar, versiculo_biblico, noticias. Sem alterações, exclusões ou código.
 `},
 	{"checklist", []string{"tarefa", "checklist", "fiz ", "feito", "termin", "conclu", "metas diarias", "meta diaria", "afazer", "task", "o que fiz", "anote minhas"}, `CHECKLIST / METAS DIÁRIAS (sem horário; diferente de compromissos e objetivos):
 "Anote minhas tarefas de hoje: estudar Go, treinar e ler": {"tipo":"acao","acao":"anotar_tarefas","tarefas":["Estudar Go","Treinar","Ler"]}

@@ -15,7 +15,7 @@ var readActions = map[string]bool{
 	"ler_emails": true, "listar_agenda": true, "listar_lembretes": true,
 	"listar_contas": true, "ver_perfil": true, "briefing": true,
 	"liturgia": true, "liturgia_das_horas": true, "santo_do_dia": true,
-	"versiculo_biblico": true, "noticias": true, "palavra_do_dia": true,
+	"versiculo_biblico": true, "noticias": true, "palavra_do_dia": true, "cotacao_dolar": true,
 	"listar_tarefas": true,
 }
 
@@ -25,7 +25,7 @@ func requiresSequence(text string) bool {
 	tokens := synonyms.TokenizeAndCanonicalize(text)
 	sources := 0
 	emails := false
-	for _, concept := range []string{"email", "agenda", "lembrete", "conta", "meta", "tarefa", "liturgia", "briefing", "santo", "versiculo", "noticias", "palavra_do_dia"} {
+	for _, concept := range []string{"email", "agenda", "lembrete", "conta", "meta", "tarefa", "liturgia", "briefing", "santo", "versiculo", "noticias", "palavra_do_dia", "cotacao"} {
 		if synonyms.MatchCanonical(tokens, concept) {
 			sources++
 			if concept == "email" {

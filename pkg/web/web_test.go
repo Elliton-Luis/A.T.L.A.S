@@ -6,13 +6,13 @@ import (
 	"time"
 )
 
-func TestSearchGoogleNews(t *testing.T) {
+func TestSearchNews(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	news, err := SearchGoogleNews(ctx, "tecnologia brasil", 3)
+	news, err := SearchNews(ctx, "tecnologia brasil", 3)
 	if err != nil {
-		t.Fatalf("SearchGoogleNews failed: %v", err)
+		t.Fatalf("SearchNews failed: %v", err)
 	}
 	if len(news) == 0 {
 		t.Fatalf("expected at least 1 news item")

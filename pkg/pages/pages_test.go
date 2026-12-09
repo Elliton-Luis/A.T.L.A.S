@@ -29,10 +29,11 @@ func TestRenderBriefingConvertsChatTextSafely(t *testing.T) {
 	page := string(RenderBriefing(time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC), []Section{
 		{Title: "Palavra do dia", Body: "*intexto* (in·tex·to) — _adjectivo_\n1. Que está entrelaçado.\nhttps://dicionario.priberam.org/intexto"},
 		{Title: "Notícias — economia", Body: "*Síntese das manchetes*\nJuros caem.\n\n• Manchete <script>alert(1)</script>\nter, 09 dez\nhttps://news.example/a_b?x=1&y=2"},
-	}))
+	}, RenderOptions{Signature: "abc"}))
 	for _, want := range []string{
 		"quarta-feira, 9 de dezembro de 2026",
-		`<a href="#s1">Palavra do dia</a>`,
+		`<details id="s1"><summary><span class="t">Palavra do dia</span><span class="h">intexto (in·tex·to) — adjectivo</span>`,
+		`<a href="?k=abc&amp;abrir=1">Abrir tudo</a>`, "2 seções",
 		"<strong>intexto</strong>", "<em>adjectivo</em>",
 		"<li>Que está entrelaçado.", `href="https://dicionario.priberam.org/intexto"`,
 		"<li>Manchete &lt;script&gt;alert(1)&lt;/script&gt;<br>ter, 09 dez<br>",
@@ -45,5 +46,15 @@ func TestRenderBriefingConvertsChatTextSafely(t *testing.T) {
 	}
 	if strings.Contains(page, "<script>") || strings.Contains(page, "a<em>b") {
 		t.Fatal("HTML ou ênfase indevida na página")
+	}
+}
+
+func TestRenderBriefingOpenAll(t *testing.T) {
+	page := string(RenderBriefing(time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC), []Section{{Title: "Dólar", Body: "*R$ 5,71*"}}, RenderOptions{OpenAll: true, Signature: "abc"}))
+	if !strings.Contains(page, `<details id="s1" open>`) || !strings.Contains(page, `<a href="?k=abc">Fechar tudo</a>`) || !strings.Contains(page, "1 seção") {
+		t.Fatal(page)
+	}
+	if strings.Contains(page, "%!") {
+		t.Fatal("formatação quebrada no modelo da página")
 	}
 }

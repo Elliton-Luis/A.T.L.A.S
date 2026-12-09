@@ -1003,6 +1003,13 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return sectorHelp(intent.Termo)
 	case "listar_tarefas", "anotar_tarefas", "concluir_tarefa":
 		return s.taskAction(ctx, intent)
+	case "cotacao_dolar", "dolar", "cotacao":
+		text, err := web.FetchDolar(ctx)
+		if err != nil {
+			log.Printf("[Erro Cotação] %v\n", err)
+			return "⚠️ Não foi possível consultar a cotação do dólar no momento."
+		}
+		return "💵 *Dólar*\n" + text
 	case "palavra_do_dia", "palavra":
 		text, err := web.FetchPalavraDoDia(ctx)
 		if err != nil {
@@ -1097,7 +1104,7 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		if termo == "" {
 			termo = "brasil"
 		}
-		news, err := web.SearchGoogleNews(ctx, termo, 4)
+		news, err := web.SearchNews(ctx, termo, 4)
 		if err != nil || len(news) == 0 {
 			return fmt.Sprintf("⚠️ Nenhuma notícia recente encontrada para '%s'.", termo)
 		}
@@ -1407,6 +1414,10 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		}
 		_ = s.tg.SendMessage(ctx, chatID, text)
 
+	case "/dolar":
+		_ = s.tg.SendChatAction(ctx, chatID, "typing")
+		_ = s.tg.SendMessage(ctx, chatID, s.executeAppAction(ctx, &nlu.IntentResult{Acao: "cotacao_dolar"}))
+		return
 	case "/palavra":
 		_ = s.tg.SendChatAction(ctx, chatID, "typing")
 		_ = s.tg.SendMessage(ctx, chatID, s.executeAppAction(ctx, &nlu.IntentResult{Acao: "palavra_do_dia"}))
@@ -1607,7 +1618,7 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		if len(parts) >= 2 {
 			termo = strings.Join(parts[1:], " ")
 		}
-		news, err := web.SearchGoogleNews(ctx, termo, 4)
+		news, err := web.SearchNews(ctx, termo, 4)
 		if err != nil || len(news) == 0 {
 			_ = s.tg.SendMessage(ctx, chatID, fmt.Sprintf("Nenhuma notícia recente encontrada para '%s'.", termo))
 			return
@@ -2287,6 +2298,11 @@ func matchFastPath(text string) (string, bool) {
 				return "/limpar_agenda", true
 			}
 		}
+	}
+
+	// Cotação do dólar
+	if synonyms.MatchCanonical(tokens, "cotacao") && len(tokens) <= 6 {
+		return "/dolar", true
 	}
 
 	// Palavra do dia (vocabulário)
