@@ -74,3 +74,12 @@ func TestRecurringEventsInScheduler(t *testing.T) {
 	engine := NewEngine(cfg, db, nil, nil)
 	engine.Tick(ctx)
 }
+
+func TestSafeStepContainsPanics(t *testing.T) {
+	ran := false
+	safeStep("quebra", func() { panic("falha simulada") })
+	safeStep("segue", func() { ran = true })
+	if !ran {
+		t.Fatal("etapa seguinte não executou após pânico")
+	}
+}

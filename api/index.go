@@ -10,34 +10,39 @@ import (
 )
 
 var (
-	srv     *server.Server
-	once    sync.Once
-	initErr error
+	srv    *server.Server
+	initMu sync.Mutex
 )
 
-func initServer() {
+// getServer initializes once per instance, but only a success is kept: a
+// transient database failure on a cold start must not answer 500 to every
+// later request of the same instance (cron, webhook) until it is recycled.
+func getServer() (*server.Server, error) {
+	initMu.Lock()
+	defer initMu.Unlock()
+	if srv != nil {
+		return srv, nil
+	}
 	cfg, err := config.Load("")
 	if err != nil {
-		initErr = err
 		log.Printf("[Vercel] Falha ao carregar configuracoes: %v", err)
-		return
+		return nil, err
 	}
-
 	s, err := server.New(cfg)
 	if err != nil {
-		initErr = err
 		log.Printf("[Vercel] Falha ao inicializar servidor ATLAS: %v", err)
-		return
+		return nil, err
 	}
 	srv = s
+	return srv, nil
 }
 
 // Handler is the Vercel Serverless Function entrypoint.
 func Handler(w http.ResponseWriter, r *http.Request) {
-	once.Do(initServer)
-	if initErr != nil {
-		http.Error(w, "Atlas Serverless Error: "+initErr.Error(), http.StatusInternalServerError)
+	s, err := getServer()
+	if err != nil {
+		http.Error(w, "Atlas Serverless Error: inicialização falhou; nova tentativa na próxima requisição.", http.StatusInternalServerError)
 		return
 	}
-	srv.ServeHTTP(w, r)
+	s.ServeHTTP(w, r)
 }

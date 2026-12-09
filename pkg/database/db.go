@@ -127,7 +127,10 @@ func Open(dbPath, tursoURL, tursoToken string) (*DB, error) {
 		db.SetConnMaxLifetime(time.Hour)
 
 		wrapper := &DB{db}
-		if err := wrapper.migrate(context.Background(), true); err != nil {
+		// Bounded: a hung Turso must fail fast, not consume the whole function time.
+		migrateCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := wrapper.migrate(migrateCtx, true); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("failed turso database migration: %w", err)
 		}

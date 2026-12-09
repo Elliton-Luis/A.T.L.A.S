@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -89,16 +90,27 @@ func (e *Engine) Tick(ctx context.Context) {
 	}
 
 	// 1. Process Event Buffers (+15% margin alerts)
-	e.processEventBuffers(ctx, now, nowStr)
+	safeStep("alertas de compromissos", func() { e.processEventBuffers(ctx, now, nowStr) })
 
 	// 2. Process Proactive Routines (User customized schedules)
-	e.processProactiveRoutines(ctx, todayStr, timeHM)
+	safeStep("rotinas", func() { e.processProactiveRoutines(ctx, todayStr, timeHM) })
 
 	// 3. Process Financial Bill Reminders (Continuous 3-day countdown: 3, 2, 1, 0 days)
-	e.processBillReminders(ctx, now)
+	safeStep("contas", func() { e.processBillReminders(ctx, now) })
 
 	// 4. Process Daily Offsite SQLite Backup
-	e.processDailyBackup(ctx, todayStr, timeHM)
+	safeStep("backup", func() { e.processDailyBackup(ctx, todayStr, timeHM) })
+}
+
+// safeStep isolates a tick step: a panic is logged with its stack and the
+// remaining steps still run, instead of failing the whole cron request.
+func safeStep(name string, step func()) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("[Scheduler] Pânico na etapa %s: %v\n%s", name, recovered, debug.Stack())
+		}
+	}()
+	step()
 }
 
 func (e *Engine) processBillReminders(ctx context.Context, now time.Time) {
