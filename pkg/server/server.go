@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"atlas/pkg/calculator"
@@ -33,7 +34,7 @@ import (
 	"atlas/pkg/swarm"
 	"atlas/pkg/synonyms"
 	"atlas/pkg/telegram"
-	"atlas/pkg/web"
+	"atlas/pkg/tools"
 )
 
 type Server struct {
@@ -50,6 +51,9 @@ type Server struct {
 	swarm       *swarm.Orchestrator
 	emailReader emailReader
 	mux         *http.ServeMux
+
+	tools     *tools.Registry
+	toolsOnce sync.Once
 }
 
 // New initializes all ATLAS modules and registers standard routes.
@@ -97,6 +101,7 @@ func New(cfg *config.Config) (*Server, error) {
 
 	s.registerRoutes()
 	engine.ExecuteAction = s.executeScheduledAction
+	engine.DailyContent = s.dailyContent
 	nluClient.SetCapabilitySource(s.capabilityRuntime)
 	return s, nil
 }
@@ -966,6 +971,9 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 	if result, handled := s.executeNativeAction(ctx, intent); handled {
 		return result
 	}
+	if reply, ok := s.toolset().Reply(ctx, intent.Acao, toolInput(intent)); ok {
+		return reply
+	}
 	switch intent.Acao {
 	case "registrar_gastos":
 		return s.recordExpenses(ctx, intent.Despesas)
@@ -977,22 +985,12 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return "Olá! Como posso ajudar?"
 	case "orientar_reset_banco":
 		return resetInstructions
-	case "ver_dia":
-		text, err := s.engine.BuildDefaultBriefing(ctx, s.today())
-		if err != nil {
-			return "⚠️ Não foi possível consultar o dia."
-		}
-		return strings.Replace(text, "Briefing Matinal", "Visão do dia", 1)
-	case "listar_automacoes":
-		return s.scheduledList(ctx, "automacao")
 	case "limpar_automacoes":
 		return s.requestClearScheduled(ctx, s.cfg.TelegramChatID, "automacao")
 	case "simular_compra", "definir_salario":
 		return s.purchaseAction(ctx, s.cfg.TelegramChatID, intent)
 	case "alterar_evento":
 		return s.alterEvents(ctx, intent, "")
-	case "listar_agenda_hoje":
-		return s.agendaView(ctx, s.today())
 	case "ver_capacidades":
 		return s.describeCapabilities(intent.Termo)
 	case "planejar_dia":
@@ -1001,39 +999,8 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return s.exportPDF(ctx, s.cfg.TelegramChatID, intent)
 	case "ajuda", "ajuda_setor":
 		return sectorHelp(intent.Termo)
-	case "listar_tarefas", "anotar_tarefas", "concluir_tarefa":
+	case "anotar_tarefas", "concluir_tarefa":
 		return s.taskAction(ctx, intent)
-	case "mercado", "cotacao_dolar", "dolar", "cotacao", "bitcoin", "ibovespa":
-		text, err := web.FetchMercado(ctx)
-		if err != nil {
-			log.Printf("[Erro Cotação] %v\n", err)
-			return "⚠️ Não foi possível consultar as cotações no momento."
-		}
-		return "📈 *Mercado*\n" + text
-	case "palavra_do_dia", "palavra":
-		text, err := web.FetchPalavraDoDia(ctx)
-		if err != nil {
-			log.Printf("[Erro Palavra do Dia] %v\n", err)
-			return "⚠️ Não foi possível carregar a palavra do dia no momento."
-		}
-		return "📖 *Palavra do dia*\n" + text
-	case "santo_do_dia", "santo":
-		santoText, err := catholic.FetchSantoDoDia(ctx)
-		if err != nil {
-			log.Printf("[Erro Santo] %v\n", err)
-			return "⚠️ Não foi possível carregar as informações do Santo do Dia no momento."
-		}
-		return santoText
-
-	case "versiculo_biblico", "versiculo", "biblia":
-		ref := intent.Termo
-		passageText, err := catholic.FetchPassage(ctx, ref)
-		if err != nil {
-			log.Printf("[Erro Versículo] %v\n", err)
-			return fmt.Sprintf("⚠️ Erro ao consultar a Bíblia: %v", err)
-		}
-		return passageText
-
 	case "cadastrar_conta":
 		desc := intent.Termo
 		if desc == "" {
@@ -1058,9 +1025,6 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		return fmt.Sprintf("💳 *Conta Cadastrada com Sucesso! [ID: %d]*\n\n📌 *Conta:* %s\n📅 *Vencimento:* Todo dia %02d de cada mês\n💰 *Valor:* %s\n🔔 *Regra de Notificação:* Avisos contínuos a partir de **3 dias antes** (D-3, D-2, D-1 e no dia do vencimento).",
 			id, desc, dia, valorStr)
 
-	case "listar_contas", "contas":
-		return s.formatContasList(ctx)
-
 	case "pagar_conta", "baixar_conta":
 		term := intent.Termo
 		now := time.Now().In(s.cfg.Location)
@@ -1082,59 +1046,8 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		}
 		return fmt.Sprintf("🗑️ Conta *%s* removida do monitoramento de vencimentos.", delName)
 
-	case "liturgia_das_horas", "horas":
-		hourName := intent.Termo
-		horasText, err := catholic.FetchLiturgiaDasHoras(ctx, hourName, s.cfg.Location)
-		if err != nil {
-			log.Printf("[Erro LiturgiaDasHoras] %v\n", err)
-			return fmt.Sprintf("⚠️ Falha ao carregar a Liturgia das Horas: %v", err)
-		}
-		return horasText
-
-	case "liturgia":
-		liturgiaText, err := web.FetchLiturgiaDiaria(ctx)
-		if err != nil {
-			log.Printf("[Erro Liturgia] %v\n", err)
-			return "⚠️ Não foi possível carregar a liturgia diária no momento."
-		}
-		return liturgiaText
-
-	case "noticias":
-		termo := intent.Termo
-		if termo == "" {
-			termo = "brasil"
-		}
-		news, err := web.SearchNews(ctx, termo, 4)
-		if err != nil || len(news) == 0 {
-			return fmt.Sprintf("⚠️ Nenhuma notícia recente encontrada para '%s'.", termo)
-		}
-		var sb strings.Builder
-		sb.WriteString(fmt.Sprintf("📰 *Principais Notícias sobre '%s':*\n\n", termo))
-		for _, n := range news {
-			sb.WriteString(fmt.Sprintf("• *%s*\n  🔗 [Abrir Notícia](%s)\n\n", n.Title, n.Link))
-		}
-		return sb.String()
-
-	case "ler_emails", "emails":
-		result, err := s.readEmails(ctx, intent.Termo)
-		if err != nil {
-			return fmt.Sprintf("⚠️ Falha ao ler e-mails: %v", err)
-		}
-		return result
-	case "resumir_emails":
-		result, err := s.emailResult(ctx, intent.Termo, true)
-		if err != nil {
-			return fmt.Sprintf("⚠️ Falha ao consultar e resumir e-mails: %v", err)
-		}
-		return result
 	case "resumir", "resumo":
 		return s.summarize(ctx, intent.Termo)
-	case "briefing":
-		result, err := s.engine.BriefingMessage(ctx, s.today())
-		if err != nil {
-			return "⚠️ Não foi possível consultar os dados do briefing."
-		}
-		return result
 	case "configurar_briefing", "adicionar_briefing", "remover_briefing", "alterar_briefing":
 		return s.configureBriefing(ctx, intent)
 	case "ver_briefing":
@@ -1159,29 +1072,6 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 			return fmt.Sprintf("⚠️ Falha ao executar script Python: %v", err)
 		}
 		return res.FormatTelegramHUD()
-
-	case "resumir_link":
-		link := intent.URL
-		if link == "" {
-			link = intent.Termo
-		}
-		if link == "" {
-			return "⚠️ Envie ou especifique o link (URL) que deseja resumir."
-		}
-		pageText, err := web.FetchPageText(ctx, link, 2500)
-		if err != nil {
-			log.Printf("[Erro FetchPage] %v\n", err)
-			return fmt.Sprintf("⚠️ Não foi possível ler o link informado: %v", err)
-		}
-		summaryPrompt := fmt.Sprintf("Resuma este artigo/página em tópicos executivos diretos e concisos (máx 3 parágrafos):\n\n%s", pageText)
-		summaryResp, err := s.nluClient.DeepAnalyze(ctx, summaryPrompt, nil)
-		if err != nil || summaryResp == nil || summaryResp.Text == "" {
-			return fmt.Sprintf("📄 *Conteúdo da Página:*\n\n%s", pageText)
-		}
-		if summaryResp.TotalTokens > 0 {
-			_ = s.db.RecordTokenUsage(ctx, summaryResp.Provider, summaryResp.Model, summaryResp.PromptTokens, summaryResp.ComplTokens, summaryResp.TotalTokens)
-		}
-		return fmt.Sprintf("📄 *Resumo Executivo do Link:*\n\n%s\n\n🔗 *Fonte:* %s", summaryResp.Text, link)
 
 	case "alterar_rotina":
 		if intent.Mensagem != "" && intent.Horario == "" {
@@ -1296,26 +1186,8 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 		}
 		return "⚠️ Falha ao gerar o arquivo de backup."
 
-	case "listar_agenda":
-		return s.agendaView(ctx, intent.Data)
-
 	case "ver_calendario", "calendario", "ver_mes":
 		return s.formatMonthlyCalendarView(ctx)
-
-	case "listar_lembretes":
-		return s.scheduledList(ctx, "lembrete")
-
-	case "ver_perfil":
-		mems, err := s.db.GetAllUserMemories(ctx)
-		if err != nil || len(mems) == 0 {
-			return "🧠 Minha memória permanente sobre você ainda está vazia."
-		}
-		var sb strings.Builder
-		sb.WriteString("🧠 *O Que o ATLAS Lembra Sobre Você:*\n\n")
-		for _, m := range mems {
-			sb.WriteString(fmt.Sprintf("• *%s:* %s\n", strings.Title(m.Chave), m.Valor))
-		}
-		return sb.String()
 
 	default:
 		return "⚠️ Ação não reconhecida. Nenhuma alteração foi realizada."
@@ -1325,6 +1197,15 @@ func (s *Server) executeAppAction(ctx context.Context, intent *nlu.IntentResult)
 func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string) {
 	parts := strings.Fields(cmdText)
 	cmd := strings.ToLower(parts[0])
+	if tool, ok := s.toolset().Command(cmd); ok {
+		if tool.Typing {
+			_ = s.tg.SendChatAction(ctx, chatID, "typing")
+		}
+		text, _ := s.toolset().Reply(ctx, tool.Name, tool.CommandInput(strings.TrimSpace(strings.TrimPrefix(cmdText, parts[0]))))
+		_ = s.tg.SendMessage(ctx, chatID, text)
+		_ = s.db.RecordHistory(ctx, "assistant", text)
+		return
+	}
 
 	switch cmd {
 	case "/oi", "/pausar_envio":
@@ -1342,16 +1223,8 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		text := s.expensesTotal(ctx, strings.TrimSpace(strings.TrimPrefix(cmdText, parts[0])))
 		_ = s.tg.SendMessage(ctx, chatID, text)
 		_ = s.db.RecordHistory(ctx, "assistant", text)
-	case "/dia":
-		text := s.executeAppAction(ctx, &nlu.IntentResult{Acao: "ver_dia"})
-		_ = s.tg.SendMessage(ctx, chatID, text)
-		_ = s.db.RecordHistory(ctx, "assistant", text)
 	case "/lembrete", "/automacao":
 		text := s.scheduledCommand(ctx, strings.TrimPrefix(cmd, "/"), strings.TrimSpace(strings.TrimPrefix(cmdText, parts[0])))
-		_ = s.tg.SendMessage(ctx, chatID, text)
-		_ = s.db.RecordHistory(ctx, "assistant", text)
-	case "/automacoes":
-		text := s.scheduledList(ctx, "automacao")
 		_ = s.tg.SendMessage(ctx, chatID, text)
 		_ = s.db.RecordHistory(ctx, "assistant", text)
 	case "/salario":
@@ -1370,10 +1243,6 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		_ = s.db.RecordHistory(ctx, "assistant", text)
 	case "/simular_compra", "/comprar":
 		text := s.purchaseCommand(ctx, chatID, strings.TrimSpace(strings.TrimPrefix(cmdText, parts[0])))
-		_ = s.tg.SendMessage(ctx, chatID, text)
-		_ = s.db.RecordHistory(ctx, "assistant", text)
-	case "/agenda":
-		text := s.agendaView(ctx, strings.TrimSpace(strings.TrimPrefix(cmdText, parts[0])))
 		_ = s.tg.SendMessage(ctx, chatID, text)
 		_ = s.db.RecordHistory(ctx, "assistant", text)
 	case "/compromisso":
@@ -1404,45 +1273,6 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		text := sectorHelp(cmd)
 		_ = s.tg.SendMessage(ctx, chatID, text)
 		_ = s.db.RecordHistory(ctx, "assistant", text)
-
-	case "/liturgia":
-		_ = s.tg.SendChatAction(ctx, chatID, "typing")
-		text, err := web.FetchLiturgiaDiaria(ctx)
-		if err != nil {
-			_ = s.tg.SendMessage(ctx, chatID, "⚠️ Erro ao consultar a liturgia diária.")
-			return
-		}
-		_ = s.tg.SendMessage(ctx, chatID, text)
-
-	case "/dolar", "/mercado", "/bitcoin", "/ibovespa":
-		_ = s.tg.SendChatAction(ctx, chatID, "typing")
-		_ = s.tg.SendMessage(ctx, chatID, s.executeAppAction(ctx, &nlu.IntentResult{Acao: "mercado"}))
-		return
-	case "/palavra":
-		_ = s.tg.SendChatAction(ctx, chatID, "typing")
-		_ = s.tg.SendMessage(ctx, chatID, s.executeAppAction(ctx, &nlu.IntentResult{Acao: "palavra_do_dia"}))
-		return
-	case "/santo":
-		_ = s.tg.SendChatAction(ctx, chatID, "typing")
-		text, err := catholic.FetchSantoDoDia(ctx)
-		if err != nil {
-			_ = s.tg.SendMessage(ctx, chatID, "⚠️ Erro ao consultar o Santo do Dia.")
-			return
-		}
-		_ = s.tg.SendMessage(ctx, chatID, text)
-
-	case "/versiculo", "/biblia":
-		_ = s.tg.SendChatAction(ctx, chatID, "typing")
-		ref := ""
-		if len(parts) >= 2 {
-			ref = strings.Join(parts[1:], " ")
-		}
-		text, err := catholic.FetchPassage(ctx, ref)
-		if err != nil {
-			_ = s.tg.SendMessage(ctx, chatID, fmt.Sprintf("⚠️ Erro ao buscar passagem bíblica: %v", err))
-			return
-		}
-		_ = s.tg.SendMessage(ctx, chatID, text)
 
 	case "/horas", "/liturgiadashoras":
 		_ = s.tg.SendChatAction(ctx, chatID, "typing")
@@ -1529,10 +1359,6 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 			return
 		}
 
-	case "/contas":
-		msg := s.formatContasList(ctx)
-		_ = s.tg.SendMessage(ctx, chatID, msg)
-
 	case "/conta":
 		if len(parts) < 2 {
 			_ = s.tg.SendMessage(ctx, chatID, "⚠️ Uso: `/conta <nome> dia <dia> [valor]`\nEx: `/conta Netflix dia 10 55.90` ou `/conta Cartão Nubank dia 15`")
@@ -1612,24 +1438,6 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 		}
 		_ = s.tg.SendMessage(ctx, chatID, fmt.Sprintf("🗑️ Conta *%s* removida do monitoramento de vencimentos.", delName))
 
-	case "/noticias":
-		_ = s.tg.SendChatAction(ctx, chatID, "typing")
-		termo := "brasil"
-		if len(parts) >= 2 {
-			termo = strings.Join(parts[1:], " ")
-		}
-		news, err := web.SearchNews(ctx, termo, 4)
-		if err != nil || len(news) == 0 {
-			_ = s.tg.SendMessage(ctx, chatID, fmt.Sprintf("Nenhuma notícia recente encontrada para '%s'.", termo))
-			return
-		}
-		var sb strings.Builder
-		sb.WriteString(fmt.Sprintf("📰 *Principais Notícias sobre '%s':*\n\n", termo))
-		for _, n := range news {
-			sb.WriteString(fmt.Sprintf("• *%s*\n  🔗 [Abrir Notícia](%s)\n\n", n.Title, n.Link))
-		}
-		_ = s.tg.SendMessage(ctx, chatID, sb.String())
-
 	case "/pesquisa":
 		if len(parts) < 2 {
 			_ = s.tg.SendMessage(ctx, chatID, "⚠️ Uso correto: `/pesquisa <tema ou pergunta>`")
@@ -1670,10 +1478,6 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 
 	case "/rotinas":
 		text := "Envios programados (nome antigo: rotinas).\n\n" + s.scheduledList(ctx, "")
-		_ = s.tg.SendMessage(ctx, chatID, text)
-		_ = s.db.RecordHistory(ctx, "assistant", text)
-	case "/lembretes":
-		text := s.executeAppAction(ctx, &nlu.IntentResult{Acao: "listar_lembretes"})
 		_ = s.tg.SendMessage(ctx, chatID, text)
 		_ = s.db.RecordHistory(ctx, "assistant", text)
 
@@ -1847,11 +1651,6 @@ func (s *Server) handleCommand(ctx context.Context, chatID int64, cmdText string
 
 	case "/rotina":
 		_ = s.tg.SendMessage(ctx, chatID, "Rotina é uma visão do dia: /dia. Para alterar um envio, use /lembrete <ID> horario HH:MM ou /automacao <ID> horario HH:MM. Nenhum cadastro foi alterado.")
-
-	case "/hoje":
-		text := s.agendaView(ctx, s.today())
-		_ = s.tg.SendMessage(ctx, chatID, text)
-		_ = s.db.RecordHistory(ctx, "assistant", text)
 
 	case "/metas":
 		goals, err := s.db.GetActiveGoals(ctx, 10)

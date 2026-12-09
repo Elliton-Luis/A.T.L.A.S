@@ -15,12 +15,13 @@ import (
 	"atlas/pkg/web"
 )
 
-var briefingTitles = map[string]string{
-	"agenda_completa": "Agenda, checklist, envios, metas e contas", "listar_agenda": "Compromissos do dia",
-	"liturgia": "Liturgia do dia", "santo_do_dia": "Santo do dia", "liturgia_das_horas": "Liturgia das Horas",
-	"versiculo_biblico": "Versículo", "pensamento": "Meu pensamento", "ideia": "Pensamento registrado",
-	"noticias_resumo": "Notícias", "palavra_do_dia": "Palavra do dia", "mercado": "Mercado", "cotacao_dolar": "Mercado", "resumir_emails": "Resumo dos e-mails", "listar_contas": "Contas",
-	"listar_lembretes": "Lembretes", "listar_automacoes": "Automações", "listar_tarefas": "Checklist diário",
+// briefingTitle is the section title of an item allowed in the briefing.
+func (s *Server) briefingTitle(action string) (string, bool) {
+	tool, ok := s.toolset().Lookup(action)
+	if !ok || tool.Title == "" {
+		return "", false
+	}
+	return tool.Title, true
 }
 
 func isBriefingConfiguration(text string) bool {
@@ -45,7 +46,7 @@ func (s *Server) briefingItems(ctx context.Context) ([]scheduler.ActionRoutine, 
 		return nil, err
 	}
 	if body == "" {
-		return []scheduler.ActionRoutine{{Action: "agenda_completa", Title: briefingTitles["agenda_completa"]}}, nil
+		return []scheduler.ActionRoutine{{Action: "agenda_completa", Title: "Agenda, checklist, envios, metas e contas"}}, nil
 	}
 	var items []scheduler.ActionRoutine
 	err = json.Unmarshal([]byte(body), &items)
@@ -89,7 +90,7 @@ func (s *Server) configureBriefing(ctx context.Context, intent *nlu.IntentResult
 		}
 	}
 	for _, step := range intent.Acoes {
-		title, ok := briefingTitles[step.Acao]
+		title, ok := s.briefingTitle(step.Acao)
 		if !ok {
 			return fmt.Sprintf("⚠️ Item de briefing não reconhecido: %s. Composição mantida.", step.Acao)
 		}

@@ -19,6 +19,8 @@ func TestPersonalBriefingKeepsOrderAndCachesOnlySuccessfulSources(t *testing.T) 
 	}
 	var mu sync.Mutex
 	calls := map[string]int{}
+	// The server marks liturgy and news as same-all-day content (tools.Daily).
+	e.DailyContent = func(action string) bool { return action == "liturgia" || action == "noticias_resumo" }
 	e.ExecuteAction = func(_ context.Context, action ActionRoutine) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()

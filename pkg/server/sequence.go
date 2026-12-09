@@ -11,14 +11,6 @@ import (
 	"atlas/pkg/synonyms"
 )
 
-var readActions = map[string]bool{
-	"ler_emails": true, "listar_agenda": true, "listar_lembretes": true,
-	"listar_contas": true, "ver_perfil": true, "briefing": true,
-	"liturgia": true, "liturgia_das_horas": true, "santo_do_dia": true,
-	"versiculo_biblico": true, "noticias": true, "palavra_do_dia": true, "mercado": true,
-	"listar_tarefas": true,
-}
-
 // requiresSequence keeps a keyword fast-path from swallowing a second source
 // or a synthesis of that source. Email + summary has its own single-pass path.
 func requiresSequence(text string) bool {
@@ -48,7 +40,7 @@ func (s *Server) executeSequence(ctx context.Context, steps []nlu.ActionStep) st
 			if i == 0 || i != len(steps)-1 {
 				return "⚠️ O resumo precisa vir depois das consultas, como última etapa."
 			}
-		} else if !readActions[step.Acao] {
+		} else if tool, ok := s.toolset().Lookup(step.Acao); !ok || !tool.Query {
 			return fmt.Sprintf("⚠️ A ação %q não é uma consulta disponível para essa sequência. Nenhuma etapa executada.", step.Acao)
 		}
 	}

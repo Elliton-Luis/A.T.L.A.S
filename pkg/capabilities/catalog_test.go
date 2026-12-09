@@ -37,6 +37,12 @@ func TestEveryAdvertisedActionHasAnActualServerCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Tools registered in the tools registry are executors too.
+	toolFiles, err := filepath.Glob(filepath.Join("..", "tools", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, toolFiles...)
 	actual := make(map[string]bool)
 	for _, path := range files {
 		if strings.HasSuffix(path, "_test.go") {
@@ -47,6 +53,20 @@ func TestEveryAdvertisedActionHasAnActualServerCase(t *testing.T) {
 			t.Fatal(err)
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
+			// tools.Tool{Name: "x", Aliases: []string{...}}
+			if field, ok := node.(*ast.KeyValueExpr); ok {
+				if key, ok := field.Key.(*ast.Ident); ok && (key.Name == "Name" || key.Name == "Aliases") {
+					ast.Inspect(field.Value, func(inner ast.Node) bool {
+						if value, ok := inner.(*ast.BasicLit); ok && value.Kind == token.STRING {
+							if text, err := strconv.Unquote(value.Value); err == nil {
+								actual[text] = true
+							}
+						}
+						return true
+					})
+				}
+				return true
+			}
 			clause, ok := node.(*ast.CaseClause)
 			if !ok {
 				return true

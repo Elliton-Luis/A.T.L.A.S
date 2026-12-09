@@ -9,12 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"atlas/pkg/catholic"
 	"atlas/pkg/database"
 	"atlas/pkg/nlu"
 	"atlas/pkg/scheduler"
 	"atlas/pkg/synonyms"
-	"atlas/pkg/web"
+	"atlas/pkg/tools"
 )
 
 var routineTime = regexp.MustCompile(`(?:\bas\s+|\ba\s+|\bpara\s+)?\b([0-9]{1,2})(?::([0-9]{2})|h([0-9]{2})?\b)`)
@@ -76,20 +75,19 @@ func routineAction(text string) (string, string) {
 	return "", ""
 }
 
-func actionRoutineName(action, term string) string {
-	names := map[string]string{"briefing": "Briefing matinal", "liturgia": "Liturgia diária", "liturgia_das_horas": "Liturgia das Horas", "ler_emails": "Radar de emails", "santo_do_dia": "Santo do dia", "palavra_do_dia": "Palavra do dia", "mercado": "Mercado (dólar, bitcoin e Ibovespa)", "cotacao_dolar": "Mercado (dólar, bitcoin e Ibovespa)", "versiculo_biblico": "Versículo", "noticias": "Notícias"}
-	name := names[action]
-	if name == "" {
+func (s *Server) actionRoutineName(action, term string) string {
+	tool, ok := s.toolset().Lookup(action)
+	if !ok || tool.Routine == "" {
 		return ""
 	}
 	if term != "" {
-		name += " — " + term
+		return tool.Routine + " — " + term
 	}
-	return name
+	return tool.Routine
 }
 
 func (s *Server) saveScheduledAction(ctx context.Context, intent *nlu.IntentResult) string {
-	name := actionRoutineName(intent.Acao, intent.Termo)
+	name := s.actionRoutineName(intent.Acao, intent.Termo)
 	if name == "" {
 		return "⚠️ Essa ferramenta não pode ser programada. Nenhuma rotina criada."
 	}
@@ -253,62 +251,15 @@ func routineClockPeriod(hour, minute int, text string) string {
 	return fmt.Sprintf("%02d:%02d", hour, minute)
 }
 
+// executeScheduledAction runs a routine or briefing item: dated "today".
 func (s *Server) executeScheduledAction(ctx context.Context, action scheduler.ActionRoutine) (string, error) {
-	switch action.Action {
-	case "briefing":
-		return s.engine.BuildBriefing(ctx, s.today())
-	case "agenda_completa":
-		return s.engine.BuildDefaultBriefing(ctx, s.today())
-	case "pensamento":
-		return action.Term, nil
-	case "ideia":
-		var idea *database.Ideia
-		var err error
-		if action.Term == "" {
-			idea, err = s.db.GetLatestActiveIdeia(ctx)
-		} else {
-			var id int64
-			id, err = strconv.ParseInt(action.Term, 10, 64)
-			if err == nil {
-				idea, err = s.db.GetIdeiaByID(ctx, id)
-			}
-		}
-		if err != nil {
-			return "", err
-		}
-		if idea == nil {
-			return "Nenhum pensamento registrado ainda.", nil
-		}
-		return idea.Titulo + "\n" + idea.Conteudo, nil
-	case "noticias_resumo":
-		return s.briefingNews(ctx, action.Term)
-	case "resumir_emails":
-		return s.emailResult(ctx, action.Term, true)
-	case "liturgia":
-		return web.FetchLiturgiaDiaria(ctx)
-	case "liturgia_das_horas":
-		return catholic.FetchLiturgiaDasHoras(ctx, action.Term, s.cfg.Location)
-	case "santo_do_dia":
-		return catholic.FetchSantoDoDia(ctx)
-	case "palavra_do_dia":
-		return web.FetchPalavraDoDia(ctx)
-	case "mercado", "cotacao_dolar":
-		return web.FetchMercado(ctx)
-	case "versiculo_biblico":
-		return catholic.FetchPassage(ctx, action.Term)
-	case "ler_emails":
-		return s.readEmails(ctx, action.Term)
-	case "listar_agenda":
-		return s.agendaView(ctx, s.today()), nil
-	case "noticias", "listar_lembretes", "listar_automacoes", "listar_contas", "listar_tarefas":
-		result := s.executeAppAction(ctx, &nlu.IntentResult{Acao: action.Action, Termo: action.Term})
-		if strings.HasPrefix(result, "⚠️") {
-			return "", fmt.Errorf("%s", result)
-		}
-		return result, nil
-	default:
-		return "", fmt.Errorf("ação programada desconhecida: %s", action.Action)
-	}
+	return s.toolset().Run(ctx, action.Action, tools.Input{Term: action.Term, Date: s.today()})
+}
+
+// dailyContent tells the briefing which items keep the same text all day.
+func (s *Server) dailyContent(action string) bool {
+	tool, ok := s.toolset().Lookup(action)
+	return ok && tool.Daily
 }
 
 func (s *Server) today() string { return time.Now().In(s.cfg.Location).Format("2006-01-02") }

@@ -210,3 +210,14 @@ func trimIntentHistory(history []database.ChatMessage) []database.ChatMessage {
 	}
 	return trimmed
 }
+
+// FullIntentPrompt joins every rule the AI can receive. Tests use it to check
+// that each registered tool is described to the model.
+func FullIntentPrompt() string {
+	var out strings.Builder
+	out.WriteString(intentCore)
+	for _, module := range intentModules {
+		out.WriteString(module.text)
+	}
+	return out.String()
+}

@@ -37,6 +37,8 @@ type Engine struct {
 	tickMu        sync.Mutex
 	running       atomic.Bool
 	ExecuteAction func(context.Context, ActionRoutine) (string, error)
+	// DailyContent reports items whose text is the same all day (cacheable).
+	DailyContent func(action string) bool
 }
 
 func NewEngine(cfg *config.Config, db *database.DB, tg MessageSender, nluClient *nlu.Client) *Engine {

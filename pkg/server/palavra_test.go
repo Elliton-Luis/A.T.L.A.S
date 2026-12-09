@@ -4,6 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
+
+	"atlas/pkg/config"
 )
 
 func TestPalavraDoDiaRouting(t *testing.T) {
@@ -32,7 +35,7 @@ func TestPalavraDoDiaRouting(t *testing.T) {
 	if got := strings.Join(actions, ","); got != "liturgia,palavra_do_dia,santo_do_dia" {
 		t.Fatal(got)
 	}
-	if _, ok := briefingTitles["palavra_do_dia"]; !ok {
+	if _, ok := (&Server{cfg: &config.Config{Location: time.UTC}}).briefingTitle("palavra_do_dia"); !ok {
 		t.Fatal("item de briefing sem título")
 	}
 }
