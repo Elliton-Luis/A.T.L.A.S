@@ -100,6 +100,9 @@ func (e *Engine) Tick(ctx context.Context) {
 	// 3. Process Financial Bill Reminders (Continuous 3-day countdown: 3, 2, 1, 0 days)
 	safeStep("contas", func() { e.processBillReminders(ctx, now) })
 
+	// 3.1 Goal check-ins (daily habits and deadline day)
+	safeStep("metas", func() { e.processGoalCheckins(ctx, now) })
+
 	// 4. Process Daily Offsite SQLite Backup
 	safeStep("backup", func() { e.processDailyBackup(ctx, todayStr, timeHM) })
 }

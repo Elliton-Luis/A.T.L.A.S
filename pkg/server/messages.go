@@ -201,6 +201,8 @@ func (s *Server) handlePending(ctx context.Context, chatID int64, inputText stri
 		handled, reply = true, s.handleReminderSlot(ctx, chatID, inputText, pending)
 	case strings.HasSuffix(pending.Tipo, "_evento") && pending.Tipo != "substituir_evento":
 		handled, reply = s.handleEventSlot(ctx, chatID, inputText, pending)
+	case pending.Tipo == scheduler.PendingGoalCheckin:
+		handled, reply = s.handleGoalAnswer(ctx, chatID, inputText, pending)
 	case pending.Tipo == "planejar_dia":
 		handled, reply = s.handlePendingPlan(ctx, chatID, inputText, pending)
 	default:
@@ -219,6 +221,15 @@ func (s *Server) handlePending(ctx context.Context, chatID int64, inputText stri
 // handleLocally resolves common requests without the AI: fast-path phrases
 // (confirmed by the AI when available), briefing composition, automations.
 func (s *Server) handleLocally(ctx context.Context, chatID int64, inputText string) bool {
+	// Goals first: "meta: ler a liturgia todo dia" also looks like an automation.
+	if request, ok := parseGoalRequest(inputText, time.Now().In(s.cfg.Location)); ok {
+		s.answer(ctx, chatID, inputText, s.createGoal(ctx, request))
+		return true
+	}
+	if reply, ok := s.goalDone(ctx, inputText); ok {
+		s.answer(ctx, chatID, inputText, reply)
+		return true
+	}
 	if command, ok := matchFastPath(inputText); ok && s.confirmLocalCommand(ctx, inputText, command) {
 		if task, isTask := strings.CutPrefix(command, "/feito "); isTask {
 			if reply, handled := s.spokenTaskCompletion(ctx, task); handled {
@@ -382,7 +393,7 @@ func (s *Server) intentReply(ctx context.Context, chatID int64, intent *nlu.Inte
 		}
 		return s.startEvent(ctx, chatID, intent, inputText)
 	case "objetivo":
-		return s.saveGoal(ctx, intent)
+		return s.saveGoalIntent(ctx, intent)
 	case "acao_programada":
 		return s.saveScheduledAction(ctx, intent)
 	case "lembrete_diario", "lembrete":

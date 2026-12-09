@@ -18,6 +18,10 @@ func (s *Server) knowledgeTools() []tools.Tool {
 			Run: s.goalList,
 		},
 		{
+			Name: "cumprir_meta", Aliases: []string{"concluir_meta"}, Commands: []string{"/cumpri", "/meta_feita"},
+			Run: s.completeGoalTool,
+		},
+		{
 			Name: "listar_ideias", Commands: []string{"/ideias"}, Failure: "⚠️ Não foi possível consultar ideias.",
 			Run: s.ideaList,
 		},
@@ -30,26 +34,6 @@ func (s *Server) knowledgeTools() []tools.Tool {
 			Run: s.memoryList,
 		},
 	}
-}
-
-func (s *Server) goalList(ctx context.Context, _ tools.Input) (string, error) {
-	goals, err := s.db.GetActiveGoals(ctx, 10)
-	if err != nil {
-		return "", err
-	}
-	if len(goals) == 0 {
-		return "🎯 Nenhuma meta ativa cadastrada.", nil
-	}
-	var out strings.Builder
-	out.WriteString("🎯 *Metas e Objetivos Ativos:*\n\n")
-	for _, g := range goals {
-		deadline := "Sem prazo definido"
-		if g.Prazo != nil && *g.Prazo != "" {
-			deadline = *g.Prazo
-		}
-		fmt.Fprintf(&out, "• *%s*\n  ⏳ Prazo: %s | Progresso: %d%%\n\n", g.Titulo, deadline, g.ProgressoPct)
-	}
-	return out.String(), nil
 }
 
 func (s *Server) ideaList(ctx context.Context, _ tools.Input) (string, error) {

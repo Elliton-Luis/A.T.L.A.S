@@ -107,6 +107,8 @@ var canonicalMap = map[string]string{
 	"objetivos": "meta",
 	"alvo":      "meta",
 	"alvos":     "meta",
+	"habito":    "meta",
+	"habitos":   "meta",
 
 	// Ideias e Projetos -> "ideia"
 	"ideia":       "ideia",

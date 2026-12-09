@@ -29,7 +29,7 @@ Responda EXCLUSIVAMENTE com um objeto JSON puro. Ações usam {"tipo":"acao","ac
 - ideia / adicionar_ideia: registrar ou complementar ideia.
 - lembrar_fato / esquecer_fato: memória permanente do usuário.
 - evento: novo compromisso. Ações: listar_agenda, listar_agenda_hoje, ver_calendario, ver_dia, alterar_evento, apagar_evento, concluir_evento, limpar_agenda.
-- objetivo: meta de longo prazo. Ações: atualizar_meta (progresso), listar_metas.
+- objetivo: meta com prazo ou diária (hábito repetido todo dia; o ATLAS pergunta a cada intervalo até o usuário confirmar). Ações: atualizar_meta (progresso), cumprir_meta (termo=meta cumprida), listar_metas. Lembrete tem horário; meta tem prazo ou frequência.
 - lembrete_diario: lembrete de texto fixo (pontual, diário ou semanal). Ações: listar_lembretes, alterar_rotina, toggle_rotina, apagar_rotina, pausar_envio, limpar_lembretes, limpar_tudo.
 - acao_programada: executar ferramenta periodicamente e enviar o resultado. Ações: listar_automacoes, limpar_automacoes.
 - sequencia: várias consultas em ordem, com resumir no fim.
@@ -137,6 +137,7 @@ Na ordem pedida, no máximo 8 etapas, resumir por último (consome os resultados
 "Anote minhas tarefas de hoje: estudar Go, treinar e ler": {"tipo":"acao","acao":"anotar_tarefas","tarefas":["Estudar Go","Treinar","Ler"]}
 "Fiz o treino", "terminei de estudar": {"tipo":"acao","acao":"concluir_tarefa","id":0,"termo":"nome da tarefa"}. Use ID real do checklist; mapeie variações ("fiz o treino" -> "Treinar"); se mais de uma combinar, peça identificação. Nunca marque compromisso como tarefa.
 "Minhas metas diárias", "checklist", "o que fiz ontem": listar_tarefas, data opcional YYYY-MM-DD. Sem data, hoje. Cada dia começa vazio sem apagar os anteriores.
+Meta que se repete todo dia com cobrança ("meta: ler a liturgia todo dia", "quero o hábito de rezar diariamente") não é checklist: é objetivo com frequencia "diaria". "Já li a liturgia" sobre uma meta ativa: cumprir_meta com termo.
 `},
 	{"plano", []string{"plano", "planej", "tangivel", "estud", "pratic", "treinar", "meia hora", "minutos de"}, `PLANEJAR O DIA (torna atividades praticáveis): "meu plano é estudar inglês por meia hora": {"tipo":"acao","acao":"planejar_dia","termo":"Estudar inglês","duracao_min":30,"id":0}
 Só atividade, ID real da tarefa e minutos EXPLICITAMENTE escolhidos; nunca invente duração (sem tempo: omita ou 0, o app pergunta). Não gere passos; não é evento nem ideia. Use planejar_dia mesmo se parecer complexo.
@@ -151,7 +152,7 @@ SIMULAÇÃO (cálculo determinístico do app): "meu salário é R$ 5000": {"tipo
 Salário opcional (usa o salvo). Não invente valores, não some contas cadastradas, não conte dívidas duas vezes, não converta renda semanal em mensal.
 `},
 	{"sistema", []string{"ajuda", "consegue", "voce pode", "capacidade", "recurso", "integra", "funcion", "ferramenta", "terminal", "comando", "codigo", "python", "script", "rastre", "debat", "delib", "painel", "token", "consumo", "backup", "banco", "reset", "zerar", "recriar", "o que voce", "quem e voce", "meta", "objetivo", "ideias"}, `SISTEMA: ajuda_setor com termo organizar, proatividade, emails, fe, conhecimento, ferramentas, financas ou sistema (sem termo: índice). "O que você consegue fazer?", "você gera PDF?": ver_capacidades, termo opcional filtra; consultar não executa a ferramenta; falta de credencial não significa recurso inexistente.
-Pedidos concretos usam a ação real: executar_terminal (termo=comando explícito), executar_codigo (Python), rastrear_site (url), deliberar (termo=tema; debate entre perspectivas — para dialogar com o usuário use conversa), abrir_painel, ver_tokens, listar_metas, listar_ideias, ver_ideia (id opcional), fazer_backup. Metas: {"tipo":"objetivo","complexidade":"simples","titulo":"meta","prazo":"YYYY-MM-DD HH:MM:SS" ou ""}; atualizar_meta com id e progresso.
+Pedidos concretos usam a ação real: executar_terminal (termo=comando explícito), executar_codigo (Python), rastrear_site (url), deliberar (termo=tema; debate entre perspectivas — para dialogar com o usuário use conversa), abrir_painel, ver_tokens, listar_metas, listar_ideias, ver_ideia (id opcional), fazer_backup. Metas: {"tipo":"objetivo","complexidade":"simples","titulo":"meta","prazo":"YYYY-MM-DD HH:MM:SS" ou "","frequencia":"diaria" ou "","intervalo_horas":3}; diária = cobrada de intervalo em intervalo (08h–22h) até confirmar no dia; com prazo = cobrada no dia do prazo. atualizar_meta com id e progresso; cumprir_meta (termo=nome) quando o usuário disser que cumpriu.
 Zerar ou recriar o banco inteiro: orientar_reset_banco (só instruções; o reset real exige pedido no chat privado e código de confirmação; não confunda com limpar agenda/lembretes).
 Operação indisponível: explique o limite e indique /capacidades; nunca declare execução como conversa.
 `},

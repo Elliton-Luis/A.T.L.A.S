@@ -38,19 +38,3 @@ func (s *Server) appendIdea(ctx context.Context, intent *nlu.IntentResult, lates
 	return fmt.Sprintf("💡 *Ideia #%d Atualizada!*\n📌 *Novo ponto adicionado:* %s\n\n📋 *Suma Acumulada da Ideia:*\n%s\n\n⚔️ *Ponto de Atenção:*\n%s\n\n_Consulte a suma completa a qualquer momento com `/ideia %d`._",
 		target, intent.Conteudo, intent.SumaIdeia, intent.PerguntaSocratica, target)
 }
-
-func (s *Server) saveGoal(ctx context.Context, intent *nlu.IntentResult) string {
-	var deadline *string
-	if intent.Prazo != "" {
-		deadline = &intent.Prazo
-	}
-	if _, err := s.db.InsertObjetivo(ctx, intent.Titulo, deadline); err != nil {
-		log.Printf("[Erro DB Objetivo] %v\n", err)
-		return "⚠️ Falha ao registrar objetivo."
-	}
-	info := ""
-	if deadline != nil {
-		info = fmt.Sprintf(" (Prazo: %s)", *deadline)
-	}
-	return fmt.Sprintf("🎯 *Meta Registrada:* %s%s\n\nQual é o primeiro passo concreto hoje?", intent.Titulo, info)
-}

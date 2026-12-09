@@ -267,6 +267,9 @@ func (db *DB) migrate(ctx context.Context, isRemote bool) error {
 	}
 
 	// Safe column additions for existing tables
+	for _, statement := range goalCheckinColumns {
+		_, _ = db.ExecContext(ctx, statement)
+	}
 	_, _ = db.ExecContext(ctx, "ALTER TABLE ideias ADD COLUMN suma_executiva TEXT NOT NULL DEFAULT '';")
 	_, _ = db.ExecContext(ctx, "ALTER TABLE ideias ADD COLUMN atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP;")
 	_, _ = db.ExecContext(ctx, "ALTER TABLE eventos ADD COLUMN frequencia TEXT DEFAULT 'pontual';")

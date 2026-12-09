@@ -34,7 +34,9 @@ func sectorHelp(sector string) string {
 /tarefa <texto; outro texto> — anotar tarefas
 /feito <nome ou ID> — marcar conclusão
 /tarefas ontem — histórico
-/metas — objetivos de longo prazo
+/metas — metas diárias e com prazo
+/meta ler a liturgia todo dia — meta diária: pergunto a cada 3h até você confirmar
+/cumpri <meta> — marcar meta como cumprida
 /pdf rotina — exportar calendário em PDF
 
 Também pode dizer: "Meu plano é estudar inglês por meia hora."

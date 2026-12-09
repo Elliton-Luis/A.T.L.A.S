@@ -77,6 +77,7 @@ type IntentResult struct {
 	EstimativaDeslocamentoMin *int                 `json:"estimativa_deslocamento_min,omitempty"`
 	EstimativaPreparoMin      *int                 `json:"estimativa_preparo_min,omitempty"`
 	Prazo                     string               `json:"prazo,omitempty"`
+	IntervaloHoras            int                  `json:"intervalo_horas,omitempty"` // goal check-in interval
 	Resposta                  string               `json:"resposta,omitempty"`
 	Horario                   string               `json:"horario,omitempty"`
 	Nome                      string               `json:"nome,omitempty"`

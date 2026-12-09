@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"atlas/pkg/finance"
 	"atlas/pkg/nlu"
@@ -41,7 +42,17 @@ func (s *Server) commands() map[string]command {
 			}
 			return "Informe seu salário mensal, por exemplo: /salario 5000"
 		},
-		"/conta":       s.billCommand,
+		"/conta": s.billCommand,
+		"/meta": func(ctx context.Context, _ int64, _, argument string) string {
+			if argument == "" {
+				return "Uso: `/meta ler a liturgia todo dia` (diária, a cada 3h), `/meta ler a liturgia todo dia a cada 2 horas` ou `/meta entregar relatório até 20/12`."
+			}
+			request, ok := parseGoalRequest("/meta "+argument, time.Now().In(s.cfg.Location))
+			if !ok {
+				return "Não entendi a meta. Exemplo: `/meta ler a liturgia todo dia`."
+			}
+			return s.createGoal(ctx, request)
+		},
 		"/compromisso": func(ctx context.Context, _ int64, _, argument string) string { return s.eventCommand(ctx, argument) },
 		"/capacidades": func(_ context.Context, _ int64, _, argument string) string { return s.describeCapabilities(argument) },
 		"/briefing":    func(ctx context.Context, _ int64, _, argument string) string { return s.briefingCommand(ctx, argument) },

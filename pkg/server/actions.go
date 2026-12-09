@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"atlas/pkg/database"
 	"atlas/pkg/nlu"
 )
 
@@ -98,6 +99,10 @@ func (s *Server) createBillFromIntent(ctx context.Context, intent *nlu.IntentRes
 }
 
 func (s *Server) updateGoal(ctx context.Context, intent *nlu.IntentResult) string {
+	// A daily goal is not "100% done" forever: it is done for today.
+	if goal, _ := s.db.FindActiveGoal(ctx, intent.Termo); goal != nil && goal.Frequencia == database.GoalDaily && (intent.Progresso <= 0 || intent.Progresso >= 100) {
+		return s.confirmGoal(ctx, goal)
+	}
 	if intent.Termo != "" {
 		if id, title, err := s.db.FindGoalByTitle(ctx, intent.Termo); err == nil {
 			progress := intent.Progresso
