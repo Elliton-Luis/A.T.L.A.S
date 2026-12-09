@@ -224,6 +224,10 @@ func extractRoutineTime(text string) string {
 		minutes := map[string]int{"meia": 30, "quinze": 15, "trinta": 30, "quarenta e cinco": 45}
 		return routineClockPeriod(clockWords[match[1]], minutes[match[2]], text)
 	}
+	// "meio dia e vinte" is 12:20, not 12:00.
+	if clock, ok := findSpokenClock(text); ok && noonClock.MatchString(text) {
+		return fmt.Sprintf("%02d:%02d", clock.hour, clock.min)
+	}
 	if strings.Contains(text, "meia-noite") || strings.Contains(text, "meia noite") {
 		return "00:00"
 	}

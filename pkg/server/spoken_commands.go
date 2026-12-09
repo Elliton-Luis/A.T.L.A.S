@@ -83,6 +83,11 @@ func spokenCommand(text string) (string, bool) {
 			}
 		}
 	}
+	// Broader natural phrasing: any creation verb, spoken clocks ("meio dia e
+	// vinte", "às duas e quinze da tarde"), commas from transcription and no day.
+	if cmd, ok := parseSpokenReminder(text); ok {
+		return cmd, true
+	}
 	return "", false
 }
 

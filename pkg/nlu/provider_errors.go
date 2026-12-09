@@ -33,7 +33,7 @@ var ErrNoFinalAnswer = errors.New("provedor não retornou uma resposta final")
 
 func modelFallbackAllowed(err error) bool {
 	var api *ProviderError
-	return errors.As(err, &api) && (api.Status == 429 || api.Status == 404 || api.Status >= 500 ||
+	return errors.As(err, &api) && (api.Status == 429 || api.Status == 413 || api.Status == 404 || api.Status >= 500 ||
 		(api.Status == 400 && api.Code == "json_validate_failed")) || errors.Is(err, ErrTruncated) || errors.Is(err, ErrNoFinalAnswer)
 }
 
@@ -50,11 +50,17 @@ func FailureMessage(err error) string {
 	}
 	if errors.As(err, &api) {
 		switch api.Status {
+		case 413:
+			return "⚠️ A IA recusou o pedido porque o contexto interno enviado junto (instruções, agenda, rotinas e histórico) passou do limite de tamanho do provedor (HTTP 413). Nenhuma ação foi executada. O problema não é a sua mensagem: tente novamente; se persistir, o contexto precisa ser reduzido."
 		case 429:
 			return "⚠️ A IA atingiu um limite de uso e não consegui uma resposta válida das alternativas. Nenhuma ação foi executada; tente novamente em instantes. Não precisa encurtar a mensagem."
 		case 401, 403:
 			return "⚠️ A IA recusou a credencial ou o acesso ao modelo. Nenhuma ação foi executada; a configuração do provedor precisa ser conferida."
 		}
+	}
+	var transport *TransportError
+	if errors.As(err, &transport) || errors.Is(err, context.DeadlineExceeded) {
+		return "⚠️ A IA não respondeu a tempo (falha de conexão ou tempo esgotado). Nenhuma ação desse pedido foi executada; tente novamente em instantes."
 	}
 	return "⚠️ Não consegui obter uma interpretação válida da IA agora. Nenhuma ação desse pedido foi executada. Não precisa encurtar a mensagem."
 }

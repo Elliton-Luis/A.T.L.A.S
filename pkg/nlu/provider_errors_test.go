@@ -102,3 +102,19 @@ func TestReasoningOnlyIsNeverAUserFacingAnswer(t *testing.T) {
 		t.Fatal(response, err)
 	}
 }
+
+func TestRequestTooLargeTriesAlternateModelAndExplainsCause(t *testing.T) {
+	client := NewClient("test", "", "", 450, 350, 500)
+	calls := 0
+	client.httpClient.Transport = catalogTransport(func(*http.Request) (*http.Response, error) {
+		calls++
+		return providerResponse(413, `{"error":{"code":"rate_limit_exceeded"}}`), nil
+	})
+	_, err := client.ParseIntent(context.Background(), "Crie um lembrete", "2026-12-08", nil, nil, nil, nil)
+	if err == nil || calls != 2 {
+		t.Fatal("413 deve tentar o modelo alternativo uma vez", err, calls)
+	}
+	if message := FailureMessage(err); !strings.Contains(message, "413") || !strings.Contains(message, "não é a sua mensagem") {
+		t.Fatal(message)
+	}
+}

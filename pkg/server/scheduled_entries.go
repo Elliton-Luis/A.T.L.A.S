@@ -263,6 +263,13 @@ func (s *Server) scheduledCommand(ctx context.Context, kind, argument string) st
 		if reply, ok := s.createRelativeReminder(ctx, strings.TrimSpace(strings.TrimPrefix(argument, "criar")), time.Now().In(s.cfg.Location)); ok {
 			return reply
 		}
+		if len(parts) >= 4 && (parts[1] == "proximo" || strings.Contains(parts[2], "/")) {
+			date, clock, ok := resolveReminderSlot(parts[1], parts[2], time.Now().In(s.cfg.Location))
+			if !ok {
+				return "Use /lembrete criar hoje HH:MM mensagem fixa."
+			}
+			return s.createReminder(ctx, &nlu.IntentResult{Frequencia: "pontual", Data: date, Horario: clock, Mensagem: strings.Join(parts[3:], " ")})
+		}
 		if len(parts) >= 2 && (parts[1] == "hoje" || parts[1] == "amanhã" || parts[1] == "amanha" || strings.Contains(parts[1], "-")) {
 			if len(parts) < 4 {
 				return "Use /lembrete criar hoje HH:MM mensagem fixa."

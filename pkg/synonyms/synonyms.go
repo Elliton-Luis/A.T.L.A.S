@@ -88,6 +88,9 @@ var canonicalMap = map[string]string{
 	"notificacoes": "lembrete",
 	"alarme":       "lembrete",
 	"alarmes":      "lembrete",
+	"alerta":       "lembrete",
+	"alertas":      "lembrete",
+	"lembretinho":  "lembrete",
 
 	// Calendário e Mês -> "calendario"
 	"calendario":  "calendario",
