@@ -55,10 +55,9 @@ func (s *Server) handleEbookDocument(ctx context.Context, chatID int64, doc data
 		if err != nil {
 			return false
 		}
-		data, _ := os.ReadFile(path)
-		os.Remove(path)
-		if jsonBookKeys.Match(data) {
-			s.reply(ctx, chatID, s.convertToEPUB(ctx, chatID, doc))
+		defer os.Remove(path)
+		if data, _ := os.ReadFile(path); jsonBookKeys.Match(data) {
+			s.reply(ctx, chatID, s.buildEPUB(ctx, chatID, doc, path))
 			return true
 		}
 	}
@@ -78,12 +77,23 @@ func (s *Server) convertToEPUB(ctx context.Context, chatID int64, doc database.L
 		return "⚠️ Não consegui baixar o arquivo do Telegram. Envie de novo."
 	}
 	defer os.Remove(path)
+	return s.buildEPUB(ctx, chatID, doc, path)
+}
 
-	// Vercel stops the function at 60 s: leave time to upload the result.
-	work, cancel := context.WithTimeout(ctx, 40*time.Second)
+// buildEPUB converts the downloaded file at path, sends the EPUB, and
+// returns the reply text.
+func (s *Server) buildEPUB(ctx context.Context, chatID int64, doc database.LastDocument, path string) string {
+	// Vercel stops the function at 60 s: whatever the download took, leave
+	// time to write and upload the result.
+	budget := 40 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = max(time.Until(deadline)-15*time.Second, 5*time.Second)
+	}
+	work, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	title := epub.TitleFromFileName(doc.Name)
 	var book epub.Book
+	var err error
 	if strings.EqualFold(filepath.Ext(doc.Name), ".json") {
 		data, readErr := os.ReadFile(path)
 		if readErr != nil {
@@ -126,7 +136,11 @@ func (s *Server) convertToEPUB(ctx context.Context, chatID int64, doc database.L
 		return "⚠️ Falha ao gerar o EPUB: " + err.Error()
 	}
 	file.Close()
-	if err := s.tg.SendDocument(ctx, chatID, out, "📚 "+book.Title); err != nil {
+	caption := []rune("📚 " + book.Title)
+	if len(caption) > 200 { // Telegram refuses captions over 1024 characters
+		caption = append(caption[:199], '…')
+	}
+	if err := s.tg.SendDocument(ctx, chatID, out, string(caption)); err != nil {
 		log.Printf("[EPUB] envio: %v", err)
 		return "⚠️ O EPUB foi gerado, mas o envio pelo Telegram falhou. Tente /epub de novo."
 	}

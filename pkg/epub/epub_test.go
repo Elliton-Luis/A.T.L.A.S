@@ -12,15 +12,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ledongthuc/pdf"
 )
 
 // line is one text line placed on a test page.
 type line struct {
 	x, y, size float64
 	text       string
+	font       string // "" Helvetica, "B" Helvetica-Bold, "L" ligatures in /Differences
 }
 
 // writeTestPDF writes a minimal PDF with Helvetica (WinAnsi) text lines.
+// The "L" font encodes "fi" as 0x1E through /Differences, like the PDFs
+// of typesetting tools, and keeps WinAnsi as its base encoding.
 func writeTestPDF(t *testing.T, pages [][]line) string {
 	t.Helper()
 	var objects []string
@@ -30,7 +35,10 @@ func writeTestPDF(t *testing.T, pages [][]line) string {
 	}
 	add("<< /Type /Catalog /Pages 2 0 R >>")
 	add("") // pages, filled below
-	font := add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+	fonts := fmt.Sprintf("/F1 %d 0 R /FB %d 0 R /FL %d 0 R",
+		add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"),
+		add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"),
+		add("<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Garamond /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [30 /f_i /T_h] >> >>"))
 	var kids []string
 	for _, page := range pages {
 		var content strings.Builder
@@ -45,10 +53,11 @@ func writeTestPDF(t *testing.T, pages [][]line) string {
 			}
 			encoded := string(latin1)
 			escaped := strings.NewReplacer(`\`, `\\`, "(", `\(`, ")", `\)`).Replace(encoded)
-			fmt.Fprintf(&content, "BT /F1 %.1f Tf %.1f %.1f Td (%s) Tj ET\n", l.size, l.x, l.y, escaped)
+			font := map[string]string{"": "F1", "B": "FB", "L": "FL"}[l.font]
+			fmt.Fprintf(&content, "BT /%s %.1f Tf %.1f %.1f Td (%s) Tj ET\n", font, l.size, l.x, l.y, escaped)
 		}
 		stream := add(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", content.Len(), content.String()))
-		kids = append(kids, fmt.Sprintf("%d 0 R", add(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>", font, stream))))
+		kids = append(kids, fmt.Sprintf("%d 0 R", add(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << %s >> >> /Contents %d 0 R >>", fonts, stream))))
 	}
 	objects[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), len(kids))
 	var out bytes.Buffer
@@ -74,16 +83,16 @@ func writeTestPDF(t *testing.T, pages [][]line) string {
 // bookPage lays out a page like a printed book: running head, body lines
 // 14pt apart starting at top, page number at the bottom.
 func bookPage(number int, top float64, body []line) []line {
-	page := []line{{250, 810, 9, "O Livro de Teste"}}
+	page := []line{{250, 810, 9, "O Livro de Teste", ""}}
 	y := top
 	for _, l := range body {
 		if l.y != 0 {
 			y = l.y
 		}
-		page = append(page, line{l.x, y, l.size, l.text})
+		page = append(page, line{l.x, y, l.size, l.text, l.font})
 		y -= 14
 	}
-	return append(page, line{290, 30, 9, fmt.Sprint(number)})
+	return append(page, line{290, 30, 9, fmt.Sprint(number), ""})
 }
 
 func p(x float64, text string) line        { return line{x: x, size: 11, text: text} }
@@ -150,6 +159,75 @@ func TestFromPDFRebuildsChaptersParagraphsAndHyphens(t *testing.T) {
 		if !c.ok {
 			t.Errorf("%s:%s", c.what, all)
 		}
+	}
+}
+
+// Theses and reports (ABNT) mark headings with bold at the body size.
+func TestFromPDFBoldNumberedHeadingsAndLigatures(t *testing.T) {
+	bold := func(text string) line { return line{x: 72, size: 11, text: text, font: "B"} }
+	path := writeTestPDF(t, [][]line{
+		bookPage(1, 760, []line{
+			bold("RESUMO"),
+			p(72, "Este trabalho avalia pisos de concreto com resíduos e mostra"),
+			p(72, "os resultados obtidos em laboratório com cuidado e método."),
+		}),
+		bookPage(2, 760, []line{
+			bold("1 INTRODUÇÃO"),
+			p(90, "O emprego de pisos intertravados cresce no país inteiro há"),
+			p(72, "anos, segundo os fabricantes e as normas técnicas vigentes."),
+			bold("1.1 Objetivos"),
+			{x: 90, size: 11, text: "A identi\u001ecação dos materiais é o \u0093primeiro passo\u0094 do", font: "L"},
+			p(72, "trabalho, feita com ensaios simples e repetidos em série."),
+		}),
+		bookPage(3, 760, []line{
+			bold("2 MÉTODO"),
+			p(90, "Os corpos de prova foram moldados e curados por vinte e oito"),
+			p(72, "dias antes dos ensaios de compressão e de absorção de água."),
+			bold("1 Cimento"),
+			p(72, "Tabela com materiais usados na mistura de referência adotada."),
+		}),
+		bookPage(4, 760, []line{
+			p(90, "Os resultados confirmam o que a revisão da literatura previa."),
+		}),
+	})
+	book, err := FromPDF(context.Background(), path, "Tese")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	all := ""
+	for _, c := range book.Chapters {
+		titles = append(titles, c.Title)
+		for _, b := range c.Blocks {
+			all += "\n[" + b.Kind + "] " + b.Text
+		}
+	}
+	if strings.Join(titles, "|") != "RESUMO|1 INTRODUÇÃO|2 MÉTODO" {
+		t.Fatalf("capítulos: %q%s", titles, all)
+	}
+	for _, want := range []string{"[h2] 1.1 Objetivos", "A identificação dos materiais é o “primeiro passo” do", "[p] 1 Cimento"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("falta %q:%s", want, all)
+		}
+	}
+}
+
+func TestGlyphTextAndWidthEstimate(t *testing.T) {
+	for name, want := range map[string]string{"f_i": "fi", "T_h": "Th", "f_f_l": "ffl", "uni2010": "‐", "a": "a", "germandbls": ""} {
+		if got := glyphText(name); got != want {
+			t.Errorf("glyphText(%q) = %q, want %q", name, got, want)
+		}
+	}
+	// CID fonts report no widths: "Parâmetro" drawn glyph by glyph must not
+	// gain a space after the wide "m".
+	var glyphs []pdf.Text
+	x := 100.0
+	for _, r := range "Parâmetro" {
+		glyphs = append(glyphs, pdf.Text{Font: "SegoeUI", FontSize: 10, X: x, Y: 500, S: string(r)})
+		x += map[rune]float64{'m': 8.6, 'r': 3.5, 't': 3.4}[r] + 5.5*map[bool]float64{true: 1}[!strings.ContainsRune("mrt", r)]
+	}
+	if lines := buildLines(glyphs, 1, 595, 842); len(lines) != 1 || lines[0].text != "Parâmetro" {
+		t.Fatalf("%+v", lines)
 	}
 }
 

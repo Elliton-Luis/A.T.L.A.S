@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -27,26 +28,32 @@ var (
 	headingPattern = regexp.MustCompile(`(?i)^(cap[íi]tulo|chapter|liber|livro|parte|part)\s+([IVXLCDM]+\b|\d+\b)`)
 	sectionNames   = map[string]bool{"prefácio": true, "introdução": true, "prólogo": true, "conclusão": true, "bibliografia": true, "apêndice": true, "anexos": true,
 		"sumário": true, "índice": true, "contents": true, "preface": true, "introduction": true, "bibliography": true, "appendix": true, "epílogo": true, "posfácio": true, "apresentação": true}
-	listLine    = regexp.MustCompile(`^\s*(?:[•▪◦–\-]|\d{1,3}[.)])\s`)
-	wordPattern = regexp.MustCompile(`[\p{L}]+`)
-	hyphenWords = regexp.MustCompile(`[\p{L}]+-[\p{L}]+`)
-	leftWord    = regexp.MustCompile(`([\p{L}]+)-$`)
-	rightWord   = regexp.MustCompile(`^([\p{L}]+)`)
-	notePattern = regexp.MustCompile(`^\[?(\d{1,3})\]?[.)]?\s+\S`)
-	pageNumber  = regexp.MustCompile(`^(?:\d{1,4}|[ivxlcdm]{1,7}|[IVXLCDM]{1,7})$`)
-	junkTitle   = regexp.MustCompile(`(?i)^(untitled|sem t[íi]tulo|microsoft word|document\d*|\d+)$|\.(docx?|pdf|odt|indd|tex)$`)
+	listLine        = regexp.MustCompile(`^\s*(?:[•▪◦–\-]|\d{1,3}[.)])\s`)
+	wordPattern     = regexp.MustCompile(`[\p{L}]+`)
+	hyphenWords     = regexp.MustCompile(`[\p{L}]+-[\p{L}]+`)
+	leftWord        = regexp.MustCompile(`([\p{L}]+)-$`)
+	rightWord       = regexp.MustCompile(`^([\p{L}]+)`)
+	notePattern     = regexp.MustCompile(`^\[?(\d{1,3})\]?[.)]?\s+\S`)
+	pageNumber      = regexp.MustCompile(`^(?:\d{1,4}|[ivxlcdm]{1,7}|[IVXLCDM]{1,7})$`)
+	numberedHeading = regexp.MustCompile(`^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+\p{Lu}\p{L}`)
+	twoLetters      = regexp.MustCompile(`\p{L}{2}`)
+	tocEntry        = regexp.MustCompile(`\D\s+\d{1,4}$`)
+	boldFont        = regexp.MustCompile(`(?i)bold|black|heavy|demi|semibold|,b$`)
+	junkTitle       = regexp.MustCompile(`(?i)^(untitled|sem t[íi]tulo|microsoft word|document\d*|\d+)$|\.(docx?|pdf|odt|indd|tex)$`)
 )
 
 type textLine struct {
 	text         string
 	x0, x1, y    float64 // y is the baseline, growing upwards
 	size         float64
+	bold         float64 // share of the line's letters in a bold font
 	page         int
 	pageW, pageH float64
 }
 
 type textBlock struct {
 	lines []textLine
+	top   bool // first block of its page
 }
 
 // buildLines turns positioned glyphs into lines sorted top to bottom.
@@ -57,6 +64,16 @@ func buildLines(glyphs []pdf.Text, page int, width, height float64) []textLine {
 		}
 		return glyphs[i].X < glyphs[j].X
 	})
+	// When the page draws its own spaces, a small gap is only kerning.
+	spaces, runeCount := 0, 0
+	for _, g := range glyphs {
+		spaces += strings.Count(g.S, " ")
+		runeCount += len([]rune(g.S))
+	}
+	wordGap := 0.2
+	if spaces*14 >= runeCount {
+		wordGap = 0.45
+	}
 	var lines []textLine
 	var group []pdf.Text
 	flush := func() {
@@ -66,18 +83,9 @@ func buildLines(glyphs []pdf.Text, page int, width, height float64) []textLine {
 		sort.SliceStable(group, func(i, j int) bool { return group[i].X < group[j].X })
 		var b strings.Builder
 		sizes := map[float64]int{}
+		boldRunes, runes := 0, 0
 		prevEnd, prevX, prevS := math.Inf(-1), math.Inf(-1), ""
 		x0, x1 := group[0].X, group[0].X
-		// When the PDF draws its own spaces, a small gap is only kerning.
-		spaces, glyphs := 0, 0
-		for _, g := range group {
-			spaces += strings.Count(g.S, " ")
-			glyphs += len([]rune(g.S))
-		}
-		wordGap := 0.2
-		if spaces*14 >= glyphs {
-			wordGap = 0.45
-		}
 		for _, g := range group {
 			// Unmapped glyphs (U+FFFD) and line breaks inside text runs carry no
 			// text; spacing comes from geometry alone.
@@ -88,12 +96,12 @@ func buildLines(glyphs []pdf.Text, page int, width, height float64) []textLine {
 			if g.W > 0 && g.S == prevS && math.Abs(g.X-prevX) < g.W*0.3 {
 				continue // glyph drawn twice for fake bold
 			}
-			// Fonts without /Widths report every glyph at the run origin:
-			// then each glyph follows the previous one.
+			// Without widths (fonts lacking /Widths, CID fonts) the width is
+			// estimated; glyphs all reported at the run origin follow each other.
 			x, width := g.X, g.W
 			if width <= 0 {
-				width = g.FontSize * 0.5 * float64(len([]rune(g.S)))
-				if b.Len() > 0 && x < prevEnd {
+				width = estimateWidth(g.S, g.FontSize)
+				if b.Len() > 0 && math.Abs(g.X-prevX) < 0.01 {
 					x = prevEnd
 				}
 			}
@@ -104,7 +112,11 @@ func buildLines(glyphs []pdf.Text, page int, width, height float64) []textLine {
 			}
 			b.WriteString(g.S)
 			sizes[math.Round(g.FontSize*2)/2] += len([]rune(g.S))
-			prevEnd, prevX, prevS = x+width, x, g.S
+			runes += len([]rune(g.S))
+			if boldFont.MatchString(g.Font) {
+				boldRunes += len([]rune(g.S))
+			}
+			prevEnd, prevX, prevS = x+width, g.X, g.S
 			x1 = math.Max(x1, x+width)
 		}
 		text := strings.Join(strings.Fields(b.String()), " ")
@@ -115,7 +127,7 @@ func buildLines(glyphs []pdf.Text, page int, width, height float64) []textLine {
 					size, best = s, n
 				}
 			}
-			lines = append(lines, textLine{text: text, x0: x0, x1: x1, y: group[0].Y, size: size, page: page, pageW: width, pageH: height})
+			lines = append(lines, textLine{text: text, x0: x0, x1: x1, y: group[0].Y, size: size, bold: float64(boldRunes) / float64(runes), page: page, pageW: width, pageH: height})
 		}
 		group = group[:0]
 	}
@@ -133,6 +145,26 @@ func buildLines(glyphs []pdf.Text, page int, width, height float64) []textLine {
 	}
 	flush()
 	return lines
+}
+
+// estimateWidth guesses a run's advance from typical letter widths.
+func estimateWidth(s string, size float64) float64 {
+	em := 0.0
+	for _, r := range s {
+		switch {
+		case strings.ContainsRune("ijlI.,;:'!|ftr()[]´`", r):
+			em += 0.3
+		case strings.ContainsRune("mwMW", r):
+			em += 0.85
+		case r == ' ':
+			em += 0.28
+		case unicode.IsUpper(r):
+			em += 0.68
+		default:
+			em += 0.52
+		}
+	}
+	return em * size
 }
 
 // marginKey identifies a running head or footer independent of page numbers.
@@ -281,7 +313,10 @@ func FromPDF(ctx context.Context, path, fallbackTitle string) (book Book, err er
 		var lines []textLine
 		func() {
 			defer func() { _ = recover() }() // one broken page must not lose the book
-			lines = buildLines(page.Content().Text, n, width, height)
+			glyphs := page.Content().Text
+			repairs, unreadable := fontRepairs(page)
+			repairText(glyphs, repairs, unreadable)
+			lines = buildLines(glyphs, n, width, height)
 		}()
 		for i := range lines {
 			lines[i].y -= box.Index(1).Float64()
@@ -343,10 +378,11 @@ func FromPDF(ctx context.Context, path, fallbackTitle string) (book Book, err er
 				indented := left > 0 && l.x0 > left+body*0.8 && l.x0 < left+body*6
 				shortPrev := right > 0 && prev.x1 < right-body*3 && terminal(prev.text)
 				sizeChange := math.Abs(l.size-prev.size) > math.Max(prev.size, l.size)*0.12
-				start = gap > spacing*1.45 || gap < 0 || sizeChange || indented && math.Abs(l.size-body) < 0.6 || shortPrev
+				boldChange := math.Abs(l.bold-prev.bold) > 0.6
+				start = gap > spacing*1.45 || gap < 0 || sizeChange || boldChange || indented && math.Abs(l.size-body) < 0.6 || shortPrev
 			}
 			if start {
-				blocks = append(blocks, textBlock{})
+				blocks = append(blocks, textBlock{top: i == 0})
 			}
 			blocks[len(blocks)-1].lines = append(blocks[len(blocks)-1].lines, l)
 		}
@@ -368,19 +404,22 @@ func FromPDF(ctx context.Context, path, fallbackTitle string) (book Book, err er
 		}
 		current = Chapter{}
 	}
-	var lastPage int
+	var lastPage, lastNumber int
 	for _, b := range blocks {
 		var sizes []float64
 		texts := make([]string, len(b.lines))
+		boldRunes, runes := 0.0, 0.0
 		for i, l := range b.lines {
 			sizes = append(sizes, l.size)
 			texts[i] = l.text
+			n := float64(len([]rune(l.text)))
+			boldRunes, runes = boldRunes+l.bold*n, runes+n
 		}
 		size := median(sizes, body)
 		joined := strings.Join(texts, " ")
 		short := len([]rune(joined)) <= 140 && len(b.lines) <= 3
 		lowered := strings.ToLower(strings.TrimRight(joined, ":. "))
-		hasLetter := strings.IndexFunc(joined, unicode.IsLetter) >= 0
+		hasLetter := twoLetters.MatchString(joined) // a word, not a lone symbol
 		first := b.lines[0]
 		listItems := 0
 		for _, t := range texts {
@@ -394,6 +433,25 @@ func FromPDF(ctx context.Context, path, fallbackTitle string) (book Book, err er
 			kind = "h1"
 		case short && hasLetter && size >= body*1.16 && len(b.lines) <= 2 && !terminal(joined):
 			kind = Subtitle
+		case short && hasLetter && len(b.lines) <= 2 && boldRunes >= runes*0.8 && size >= body*0.95 && !terminal(joined) && !tocEntry.MatchString(joined):
+			// Bold at body size (ABNT theses, reports): "1 INTRODUÇÃO" opens a
+			// chapter and "2.1 Objetivos" a section; an unnumbered all-caps
+			// title counts only at the top of a page ("RESUMO"), since bold
+			// labels inside figures and tables look the same.
+			// Chapter numbers only grow: a bold "2 Agregado" inside a table
+			// after chapter 4 is not a chapter.
+			if m := numberedHeading.FindStringSubmatch(joined); m != nil {
+				number, _ := strconv.Atoi(strings.SplitN(m[1], ".", 2)[0])
+				switch {
+				case number < lastNumber || number > lastNumber+2:
+				case strings.Contains(m[1], "."):
+					kind = Subtitle
+				case number > lastNumber:
+					kind, lastNumber = "h1", number
+				}
+			} else if b.top && strings.ToUpper(joined) == joined && len(wordPattern.FindString(joined)) > 3 {
+				kind = "h1"
+			}
 		case notePattern.MatchString(joined) && first.pageH > 0 && first.y < first.pageH*0.33 && size < body*0.89:
 			kind = Note
 		case len(b.lines) > 1 && listItems >= len(b.lines)-1:
