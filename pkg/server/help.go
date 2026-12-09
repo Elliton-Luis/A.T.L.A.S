@@ -26,6 +26,8 @@ func sectorHelp(sector string) string {
 /compromisso <ID> horario HH:MM — alterar somente uma linha
 /hoje — compromissos de hoje
 /calendario — visualização mensal da mesma agenda
+/limpar_agenda — apagar todos os compromissos (pede confirmação)
+/limpar_tudo — apagar agenda e envios programados (pede confirmação)
 *Tarefas: não possuem horário fixo*
 /planejar <atividade> por 30 min — passos práticos e gratuitos
 /tarefas — checklist de hoje

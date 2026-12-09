@@ -17,6 +17,7 @@ type Input struct {
 	Term string // free argument: topic, reference, filters, command text
 	URL  string
 	Date string // YYYY-MM-DD or a spoken day; empty = the tool default
+	ID   int64  // record chosen by the AI (idea, event…); 0 = none
 }
 
 // Tool describes one capability. Only Name and Run are required.
@@ -34,6 +35,8 @@ type Tool struct {
 	Failure string // chat reply on error; "%v" receives the error
 	Typing  bool   // show "typing…" before slow lookups
 	DateArg bool   // the slash command argument is a date ("/agenda amanhã")
+	Usage   string // slash command reply when the argument is missing
+	Notice  string // sent before a slow run; "%s" receives the argument
 
 	Run func(ctx context.Context, in Input) (string, error)
 }
@@ -94,6 +97,14 @@ func (r *Registry) Actions() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// NoticeFor is the progress message for an argument, or empty.
+func (t *Tool) NoticeFor(argument string) string {
+	if strings.Contains(t.Notice, "%s") {
+		return fmt.Sprintf(t.Notice, argument)
+	}
+	return t.Notice
 }
 
 // CommandInput builds the input of a slash command from its argument.
